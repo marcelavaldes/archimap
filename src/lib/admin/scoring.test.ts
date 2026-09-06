@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { normalizeToScore, calculateRanks, assertSufficientCommuneCount, EXPECTED_MIN_COMMUNES, percentileBounds, scoreFromBounds } from './scoring';
+import {
+  normalizeToScore,
+  calculateRanks,
+  percentileBounds,
+  scoreFromBounds,
+  deriveScoresAndRanks,
+  assertSufficientCommuneCount,
+  EXPECTED_MIN_COMMUNES,
+} from './scoring';
 
 describe('normalizeToScore', () => {
   // 100 values, 0..99, so p2Index = floor(100*0.02) = 2 -> p2 = 2,
@@ -196,5 +204,109 @@ describe('batch scoring (percentileBounds + scoreFromBounds)', () => {
     // The per-call path would re-sort 20,000 elements 20,000 times here and
     // take minutes. A generous ceiling still catches a regression to that.
     expect(elapsed).toBeLessThan(2000);
+  });
+});
+
+describe('percentileBounds / scoreFromBounds (the hoisted percentile clip)', () => {
+  const reference = Array.from({ length: 100 }, (_, i) => i);
+
+  test('returns the 2nd and 98th percentile of the population', () => {
+    expect(percentileBounds(reference)).toEqual({ p2: 2, p98: 98 });
+  });
+
+  test('returns null for an empty population', () => {
+    expect(percentileBounds([])).toBeNull();
+    expect(scoreFromBounds(50, null, true)).toBe(50);
+  });
+
+  test('normalizeToScore is exactly the wrapper it claims to be — one implementation, not two', () => {
+    // Guards the refactor that hoisted the sort out of the per-row loop: if
+    // scoreFromBounds and normalizeToScore ever diverge, the batch recompute
+    // and the per-value ingest path would write different scores for the same
+    // raw value.
+    const bounds = percentileBounds(reference);
+    for (const value of [-1000, 0, 2, 17, 50, 98, 99, 1000]) {
+      for (const higherIsBetter of [true, false]) {
+        expect(scoreFromBounds(value, bounds, higherIsBetter)).toBe(
+          normalizeToScore(value, reference, higherIsBetter)
+        );
+      }
+    }
+  });
+
+  test('scoring a full-population criterion is linear, not quadratic', () => {
+    // normalizeToScore sorts a fresh copy of the population on every call, so
+    // scoring N rows against an N-row population used to be O(N^2 log N):
+    // measured 2.3s at 3,000 rows and 31s at 10,000, extrapolating to roughly
+    // eight minutes at the ~35,000 communes of a fully-ingested criterion —
+    // which is what put a recompute out of reach of maxDuration = 300. With
+    // the bounds hoisted, 35,000 rows derive in ~80ms. This budget is ~250x
+    // the linear cost at 10,000 rows and ~6x under the quadratic cost, so it
+    // fails on a regression rather than on a slow machine.
+    const rows = Array.from({ length: 10_000 }, (_, i) => ({
+      commune_code: String(i).padStart(5, '0'),
+      value: (i * 7919) % 10_000,
+      source: null,
+      source_date: null,
+    }));
+
+    const started = performance.now();
+    const derived = deriveScoresAndRanks('perf', rows, true);
+    const elapsedMs = performance.now() - started;
+
+    expect(derived).toHaveLength(10_000);
+    expect(elapsedMs).toBeLessThan(5_000);
+  });
+});
+
+describe('deriveScoresAndRanks (the direction flip, GH #5)', () => {
+  // Rainfall in mm: 01001 is the driest commune, 01005 the wettest.
+  const rows = [
+    { commune_code: '01001', value: 500, source: 'meteo', source_date: '2026-01-01' },
+    { commune_code: '01002', value: 700, source: 'meteo', source_date: '2026-01-01' },
+    { commune_code: '01003', value: 900, source: 'meteo', source_date: '2026-01-01' },
+    { commune_code: '01004', value: 1100, source: 'meteo', source_date: '2026-01-01' },
+    { commune_code: '01005', value: 1500, source: 'meteo', source_date: '2026-01-01' },
+  ];
+
+  const at = (records: ReturnType<typeof deriveScoresAndRanks>, code: string) =>
+    records.find((r) => r.commune_code === code)!;
+
+  test('lower-is-better: the driest commune is the good one', () => {
+    const derived = deriveScoresAndRanks('rainfall', rows, false);
+    expect(at(derived, '01001').score).toBe(100);
+    expect(at(derived, '01001').rank_national).toBe(1);
+    expect(at(derived, '01005').score).toBe(0);
+    expect(at(derived, '01005').rank_national).toBe(5);
+  });
+
+  test('higher-is-better: the same rows, re-derived, put the wettest commune first', () => {
+    const derived = deriveScoresAndRanks('rainfall', rows, true);
+    expect(at(derived, '01005').score).toBe(100);
+    expect(at(derived, '01005').rank_national).toBe(1);
+    expect(at(derived, '01001').score).toBe(0);
+    expect(at(derived, '01001').rank_national).toBe(5);
+  });
+
+  test('the raw value and its provenance are carried through untouched', () => {
+    // `value` is direction-agnostic, which is the only reason a flip is
+    // recoverable at all; source/source_date belong to the ingest that wrote
+    // the row and a recompute has no business rewriting them.
+    const derived = deriveScoresAndRanks('rainfall', rows, true);
+    for (const seeded of rows) {
+      const record = at(derived, seeded.commune_code);
+      expect(record.value).toBe(seeded.value);
+      expect(record.source).toBe(seeded.source);
+      expect(record.source_date).toBe(seeded.source_date);
+      expect(record.criterion_id).toBe('rainfall');
+    }
+  });
+
+  test('score and rank never disagree about which commune is best', () => {
+    for (const higherIsBetter of [true, false]) {
+      const derived = deriveScoresAndRanks('rainfall', rows, higherIsBetter);
+      const best = derived.reduce((a, b) => (a.score >= b.score ? a : b));
+      expect(best.rank_national).toBe(1);
+    }
   });
 });

@@ -10,8 +10,12 @@ import {
   fixtureWriteResult,
   patchCriterion,
 } from '@/lib/fixture/admin';
+import { recomputeCriterionValues, type RecomputeResult } from '@/lib/admin/scoring';
 
 export const runtime = 'nodejs';
+// A direction flip on a fully-ingested criterion rewrites ~35,000 rows. See
+// the PUT handler below for why that fits, and what was changed to make it.
+export const maxDuration = 300;
 
 /**
  * Columns a PUT may write. Anything else in the body is dropped, so a client
@@ -86,6 +90,16 @@ export async function GET(
 
 /**
  * PUT /api/admin/criteria/[id] — Update criterion
+ *
+ * Flipping `higher_is_better` changes how every already-stored `score` and
+ * `rank_national` for this criterion must be read, while leaving the numbers
+ * themselves untouched — so accepting the flip and writing nothing else leaves
+ * the map rendering the driest commune as the wettest, with no error anywhere
+ * (the three-way invariant documented in src/lib/map/colors.ts). The handler
+ * therefore re-derives both columns from the untouched, direction-agnostic
+ * `value` column via recomputeCriterionValues(), which is the shared
+ * normalizeToScore / calculateRanks maths in src/lib/admin/scoring.ts applied
+ * in bulk — this route does not carry a second implementation of it. GH #5.
  */
 export async function PUT(
   request: NextRequest,
@@ -98,6 +112,20 @@ export async function PUT(
 
   try {
     const body = await request.json();
+
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 });
+    }
+
+    // Reject a non-boolean rather than coercing: the string "false" is truthy,
+    // and a truthy direction fed to the recompute below would invert every
+    // score in the criterion while looking like a correct save.
+    if (body.higher_is_better !== undefined && typeof body.higher_is_better !== 'boolean') {
+      return NextResponse.json(
+        { error: 'higher_is_better must be a boolean' },
+        { status: 400 }
+      );
+    }
 
     const updateData: Record<string, unknown> = {};
     for (const field of ALLOWED_FIELDS) {
@@ -124,6 +152,50 @@ export async function PUT(
 
     const supabase = createAdminClient();
 
+    // Read the stored direction before writing. The admin form resubmits every
+    // field on every save, so `higher_is_better` being present in the body says
+    // nothing about whether it changed — only a comparison against the stored
+    // row does.
+    const { data: existing, error: readError } = await supabase
+      .from('criteria')
+      .select('id, higher_is_better')
+      .eq('id', id)
+      .single();
+
+    if (readError || !existing) {
+      return NextResponse.json({ error: 'Criterion not found' }, { status: 404 });
+    }
+
+    const nextDirection = updateData.higher_is_better as boolean | undefined;
+    const directionFlipped =
+      nextDirection !== undefined && nextDirection !== existing.higher_is_better;
+
+    // Recompute BEFORE flipping the flag, deliberately. The expensive,
+    // many-round-trip step runs while the criterion still declares the old
+    // direction, so if it fails the flag never moves and re-submitting the same
+    // save re-detects the flip and retries — the derivation is pure and the
+    // write is an upsert, so a partial run is completed, not corrupted, by the
+    // retry. Writing the flag first would be a one-way trap: the next save
+    // would see no flip and there would be no way to trigger the recompute
+    // through the admin UI at all.
+    let recompute: RecomputeResult | null = null;
+    if (directionFlipped) {
+      recompute = await recomputeCriterionValues(id, nextDirection as boolean);
+
+      if (recompute.errors > 0) {
+        return NextResponse.json(
+          {
+            error:
+              `Direction change aborted: ${recompute.errors} of ${recompute.rows} stored values ` +
+              `for "${id}" could not be recomputed, so higher_is_better was left unchanged. ` +
+              `Some rows may already carry the new derivation — retry the save to finish it.`,
+            recompute,
+          },
+          { status: 500 }
+        );
+      }
+    }
+
     const { data, error } = await supabase
       .from('criteria')
       .update(updateData)
@@ -132,14 +204,18 @@ export async function PUT(
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      const suffix = directionFlipped
+        ? ` Stored values for "${id}" were already recomputed for higher_is_better=${nextDirection}` +
+          ` but the criterion still declares ${existing.higher_is_better} — retry the save.`
+        : '';
+      return NextResponse.json({ error: error.message + suffix }, { status: 400 });
     }
 
     if (!data) {
       return NextResponse.json({ error: 'Criterion not found' }, { status: 404 });
     }
 
-    return NextResponse.json(data);
+    return NextResponse.json({ ...data, recompute });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Internal error' },

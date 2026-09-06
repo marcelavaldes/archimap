@@ -1,4 +1,5 @@
 import { createAdminClient } from './supabase';
+import { fetchAllRows } from './pagination';
 
 /** The 2nd/98th percentile clip a criterion's scores are normalized against. */
 export interface PercentileBounds {
@@ -15,8 +16,9 @@ export interface PercentileBounds {
  * population by calling normalizeToScore per row re-sorts the population N
  * times — O(N^2 log N). Measured on the real function, that is 2.3s at 3,000
  * rows, 31s at 10,000, and roughly eight minutes at the ~35,000 communes of a
- * fully-ingested criterion, which is what put a full-population ingest out of
- * reach. Hoisting the bounds makes it one sort.
+ * fully-ingested criterion, which is what put a full-population ingest, and a
+ * recompute after a direction flip, out of reach. Hoisting the bounds makes it
+ * one sort.
  */
 export function percentileBounds(allValues: number[]): PercentileBounds | null {
   if (allValues.length === 0) return null;
@@ -54,11 +56,12 @@ export function scoreFromBounds(
 }
 
 /**
- * Normalize values to scores using percentile-clipped min-max (2nd-98th percentile).
- * Ported from scripts/ingest/lib/utils.ts for use in API routes.
+ * Normalize a value to a score using percentile-clipped min-max (2nd-98th
+ * percentile). Ported from scripts/ingest/lib/utils.ts for use in API routes.
  *
  * Convenience wrapper for one-off scoring. To score many values against the
- * same population, call percentileBounds once and scoreFromBounds per value.
+ * same population, call percentileBounds once and scoreFromBounds per value —
+ * see deriveScoresAndRanks.
  */
 export function normalizeToScore(
   value: number,
@@ -134,8 +137,14 @@ export interface CriterionRecord {
   value: number;
   score: number;
   rank_national: number;
-  source: string;
-  source_date: string;
+  /**
+   * Nullable because both columns are nullable in the schema and a recompute
+   * carries each row's existing provenance back through the upsert unchanged
+   * — writing a placeholder there would rewrite history that the recompute has
+   * no business touching. Ingestion callers always pass a real string.
+   */
+  source: string | null;
+  source_date: string | null;
 }
 
 /**
@@ -177,4 +186,106 @@ export async function upsertCriterionValues(
   }
 
   return { inserted, errors, sampleErrors };
+}
+
+/** A stored criterion_values row as the recompute reads it back. */
+export interface StoredCriterionValue {
+  commune_code: string;
+  value: number;
+  source: string | null;
+  source_date: string | null;
+}
+
+/**
+ * Re-derive `score` and `rank_national` for a whole criterion from the raw
+ * `value` column and a direction.
+ *
+ * Both columns are pure functions of (value, population, higher_is_better), so
+ * this is the only thing needed to repair them after the criterion's direction
+ * changes — `value` itself is direction-agnostic and is carried through
+ * untouched, as are `source` and `source_date`.
+ *
+ * Pure: no database access, so the direction invariant can be tested directly.
+ */
+export function deriveScoresAndRanks(
+  criterionId: string,
+  rows: StoredCriterionValue[],
+  higherIsBetter: boolean
+): CriterionRecord[] {
+  // One sort for the whole population instead of one per row — see
+  // percentileBounds. calculateRanks likewise sorts once for all rows.
+  const bounds = percentileBounds(rows.map((r) => r.value));
+  const ranks = calculateRanks(
+    new Map(rows.map((r) => [r.commune_code, r.value])),
+    higherIsBetter
+  );
+
+  return rows.map((r) => ({
+    commune_code: r.commune_code,
+    criterion_id: criterionId,
+    value: r.value,
+    score: scoreFromBounds(r.value, bounds, higherIsBetter),
+    rank_national: ranks.get(r.commune_code) ?? 0,
+    source: r.source,
+    source_date: r.source_date,
+  }));
+}
+
+export interface RecomputeResult {
+  /** Rows found for the criterion. 0 means there was nothing to recompute. */
+  rows: number;
+  /** Rows written back successfully. */
+  updated: number;
+  /** Rows in batches that failed to write. */
+  errors: number;
+  sampleErrors: string[];
+}
+
+/**
+ * Recompute every stored `score` and `rank_national` for one criterion under a
+ * given direction, and write them back.
+ *
+ * Called when an admin flips `higher_is_better`: the stored numbers stay
+ * numerically identical but their meaning inverts, so without this the map
+ * renders the best commune as the worst with no error anywhere (see the
+ * three-way invariant in src/lib/map/colors.ts).
+ *
+ * Idempotent — the derivation is a pure function of the untouched `value`
+ * column and the target direction, and the write is an upsert, so a run that
+ * fails halfway is completed rather than corrupted by re-running it.
+ *
+ * A criterion with no ingested values costs one paged read and no writes.
+ */
+export async function recomputeCriterionValues(
+  criterionId: string,
+  higherIsBetter: boolean
+): Promise<RecomputeResult> {
+  const supabase = createAdminClient();
+
+  // .order('commune_code') is load-bearing for the same reason it is in
+  // getCommuneCodes(): offset pagination over an unordered query has no stable
+  // row order, so a row can come back twice while another is never read — and
+  // a row never read keeps its old, now-inverted score.
+  const rows = await fetchAllRows<StoredCriterionValue>((from, to) =>
+    supabase
+      .from('criterion_values')
+      .select('commune_code, value, source, source_date')
+      .eq('criterion_id', criterionId)
+      .order('commune_code')
+      .range(from, to)
+  );
+
+  if (rows.length === 0) {
+    return { rows: 0, updated: 0, errors: 0, sampleErrors: [] };
+  }
+
+  const records = deriveScoresAndRanks(criterionId, rows, higherIsBetter);
+  const result = await upsertCriterionValues(records);
+
+  return {
+    rows: rows.length,
+    updated: result.inserted,
+    errors: result.errors,
+    sampleErrors: result.sampleErrors,
+  };
 }

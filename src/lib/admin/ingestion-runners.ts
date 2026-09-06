@@ -6,6 +6,7 @@
 import { gunzipSync } from 'zlib';
 import JSZip from 'jszip';
 import { createAdminClient } from './supabase';
+import { fetchAllRows } from './pagination';
 import {
   percentileBounds,
   scoreFromBounds,
@@ -29,22 +30,6 @@ export interface IngestionResult {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** Read every row of a paginated PostgREST query by following .range() pages until exhausted. */
-async function fetchAllRows<T>(
-  query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
-): Promise<T[]> {
-  const PAGE = 1000;
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await query(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    if (!data?.length) break;
-    out.push(...data);
-    if (data.length < PAGE) break;
-  }
-  return out;
 }
 
 async function fetchWithRetry(url: string, maxRetries = 3): Promise<Response> {
