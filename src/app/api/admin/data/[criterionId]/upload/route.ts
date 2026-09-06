@@ -11,7 +11,8 @@ export const maxDuration = 60;
 /**
  * POST /api/admin/data/[criterionId]/upload — Upload CSV data
  * Expects multipart/form-data with a 'file' field containing CSV.
- * CSV must have columns: commune_code, value (score is optional, will be calculated)
+ * CSV must have columns: commune_code, value. Score is always derived from
+ * value and the criterion's direction — a score column is rejected.
  */
 export async function POST(
   request: NextRequest,
@@ -74,7 +75,6 @@ export async function POST(
     const header = lines[0].split(',').map(h => h.trim().toLowerCase());
     const codeIdx = header.indexOf('commune_code');
     const valueIdx = header.indexOf('value');
-    const scoreIdx = header.indexOf('score');
 
     if (codeIdx === -1 || valueIdx === -1) {
       return NextResponse.json(
@@ -83,8 +83,19 @@ export async function POST(
       );
     }
 
+    if (header.includes('score')) {
+      return NextResponse.json(
+        {
+          error:
+            'CSV must not have a score column — scores are always derived from value and the ' +
+            "criterion's direction (higher_is_better). Remove the score column and re-upload.",
+        },
+        { status: 400 }
+      );
+    }
+
     // Parse rows
-    const rows: { commune_code: string; value: number; score?: number }[] = [];
+    const rows: { commune_code: string; value: number }[] = [];
     const parseErrors: string[] = [];
 
     for (let i = 1; i < lines.length; i++) {
@@ -99,13 +110,7 @@ export async function POST(
         continue;
       }
 
-      const row: { commune_code: string; value: number; score?: number } = { commune_code, value };
-      if (scoreIdx !== -1 && cols[scoreIdx]) {
-        const score = parseFloat(cols[scoreIdx]);
-        if (!isNaN(score)) row.score = score;
-      }
-
-      rows.push(row);
+      rows.push({ commune_code, value });
     }
 
     if (rows.length === 0) {
@@ -115,7 +120,6 @@ export async function POST(
       );
     }
 
-    // Calculate scores if not provided
     const allValues = rows.map(r => r.value);
     const valueMap = new Map(rows.map(r => [r.commune_code, r.value]));
     const ranks = calculateRanks(valueMap, criterion.higher_is_better);
@@ -124,7 +128,7 @@ export async function POST(
       commune_code: r.commune_code,
       criterion_id: criterionId,
       value: r.value,
-      score: r.score ?? normalizeToScore(r.value, allValues, criterion.higher_is_better),
+      score: normalizeToScore(r.value, allValues, criterion.higher_is_better),
       rank_national: ranks.get(r.commune_code) ?? 0,
       source: criterion.source,
       source_date: new Date().toISOString().split('T')[0],
