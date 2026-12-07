@@ -57,9 +57,9 @@ Two rules the builder enforces, both learned the hard way:
   returned a constant 100 for every commune in France; that renders as a uniform shade and
   reads as working.
 - **Coverage is not usefulness.** `manifest.json` records `distinctScores` — how many
-  genuinely different values a source resolves inside the région. Météo France SYNOP covers
-  320/320 communes and still resolves only 3 shades, because it has 60 stations for all of
-  France. The demo banner shows this per criterion and flags anything under 10.
+  genuinely different values a source resolves inside the région. Sunshine covers 320/320
+  communes and still resolves only 5 shades, because it comes from 189 heliograph stations for
+  all of France (the SYNOP source used before resolved 3). The demo banner shows this per criterion and flags anything under 10.
 
 ### Capturing real data
 

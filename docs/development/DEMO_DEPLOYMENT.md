@@ -66,8 +66,8 @@ and therefore served by every deployment, live ones included.
   within Loire, and says nothing direct about how many communes rank below it. This matters when reading the map: a département that is
   uniformly middling nationally will look uniformly middling here, and that is correct.
 - **Some sources are coarse.** The banner's *Nuances* column is how many distinct values a
-  source resolves across the département. Météo France SYNOP resolves 3, because it has 60
-  stations for all of France. Anything under 10 is flagged amber.
+  source resolves across the département. Sunshine resolves 5, because it comes from 189
+  heliograph stations for all of France (`manifest.json`). Anything under 10 is flagged amber.
 
 ## Regenerating the fixture
 
