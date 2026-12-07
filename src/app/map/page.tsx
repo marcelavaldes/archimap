@@ -110,6 +110,10 @@ export default function MapPage() {
 
     const mapInstance = map.current;
     const loadStart = performance.now();
+    // Shared with loadComposite: starting either load invalidates the other's
+    // in-flight one, so leaving composite mid-fetch cannot let it draw over this.
+    const generation = ++loadGeneration.current;
+    const isStale = () => generation !== loadGeneration.current || map.current !== mapInstance;
 
     // Remove all existing layers/sources
     removeManagedLayers(mapInstance);
@@ -169,6 +173,8 @@ export default function MapPage() {
           });
         }
       }
+
+      if (isStale()) return;
 
       // Data quality analysis
       const withScore = allFeatures.filter((f) => f.properties?.criterionScore != null).length;
@@ -267,6 +273,7 @@ export default function MapPage() {
       try {
         const response = await fetch('/api/geo/regions');
         const geojson = await response.json();
+        if (isStale()) return;
 
         logRef.current('API', response.ok ? 'success' : 'error', `Regions fetch: HTTP ${response.status}, ${geojson.features?.length ?? 0} features`);
 
