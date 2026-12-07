@@ -50,6 +50,7 @@ export default function MapPage() {
   // sliders recolour the map continuously.
   const compositeFeatures = useRef<GeoJSON.Feature[] | null>(null);
   const compositeScores = useRef<Record<string, Record<string, number>> | null>(null);
+  const compositeComplete = useRef(false);
   const [compositeStats, setCompositeStats] = useState<CompositeStats | null>(null);
 
   // Guards against out-of-order loads, the same hazard fixed in 39412ff for
@@ -395,7 +396,7 @@ export default function MapPage() {
 
     removeManagedLayers(mapInstance);
 
-    if (!compositeFeatures.current || !compositeScores.current) {
+    if (!compositeComplete.current || !compositeFeatures.current || !compositeScores.current) {
       setStatus('Chargement des communes et des scores...');
       const criterionIds = Object.keys(criteria);
 
@@ -440,6 +441,10 @@ export default function MapPage() {
 
       compositeFeatures.current = features;
       compositeScores.current = scores;
+      // A partial or failed load is still drawn, but not trusted as a cache:
+      // otherwise a transient error was permanent — re-entering composite mode
+      // skipped the fetch and showed "Aucune donnée" until a page reload.
+      compositeComplete.current = deptsSucceeded === DEMO_DEPARTEMENTS.length;
 
       logRef.current('DATA', features.length > 0 ? 'success' : 'error',
         `Composite data loaded: ${features.length} communes, ${Object.keys(scores).length} scored, ${deptsSucceeded}/${DEMO_DEPARTEMENTS.length} départements`,
