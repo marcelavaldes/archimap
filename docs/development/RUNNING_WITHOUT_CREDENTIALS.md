@@ -144,8 +144,9 @@ link kept its URL across the middleware rewrite, asserts the fixture banner is p
 screen, asserts the toggle both moved and admitted it was not persisted, and exits non-zero on any
 console error or page error.
 
-**On waiting.** MapLibre tiles ~25 MB of commune GeoJSON in a worker; under software WebGL that
-takes ~11-15 s. A fixed sleep photographs an empty map and invites the conclusion that the
+**On waiting.** MapLibre tiles the commune GeoJSON in a worker, and under software WebGL that is
+slow: ~11-15 s was measured with the earlier ten-département scope (~25 MB); the Loire-only
+fixture is ~2.3 MB and has not been re-timed. A fixed sleep photographs an empty map and invites the conclusion that the
 choropleth is broken — it is not. `waitForChoropleth()` polls the live map for actually-rendered
 features, so a slow machine produces a late screenshot rather than a wrong one. The admin screens
 are lighter but have the same shape of problem: they fetch on mount, so each shot waits for a

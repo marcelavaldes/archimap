@@ -83,7 +83,7 @@ Updates use `history.replaceState`, so dragging a slider does not fill the back 
 
 ## Performance
 
-Geometry is the expensive payload (~25 MB for the ten demo départements) and does not vary with
+Geometry is the expensive payload (~2.3 MB for the Loire demo, `public/fixtures/geo/communes-42.geojson`) and does not vary with
 weights, so composite mode fetches it **once**, in parallel across départements, alongside every
 criterion's scores from `/api/scores`. After that a weight change is pure client-side arithmetic
 plus `setFeatureState` — **no network at all**, which is what makes the sliders feel live rather
@@ -98,5 +98,6 @@ commune fetches.
 
 ## Known bounds
 
-`DEMO_DEPARTEMENTS` still caps both modes at ten départements. That is a pre-existing architectural
+`DEMO_DEPARTEMENTS` still caps both modes at the configured demo région (Loire alone, in
+`src/lib/map/region.ts`). That is a pre-existing architectural
 limit (the current design cannot serve all of France), untouched by this feature.

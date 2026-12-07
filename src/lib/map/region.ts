@@ -26,7 +26,8 @@ export interface DemoRegion {
 }
 
 /**
- * Loire (42) — Saint-Étienne, Roanne, Montbrison. 323 communes.
+ * Loire (42) — Saint-Étienne, Roanne, Montbrison. 320 communes in the
+ * geo.api.gouv.fr contours the fixture was built from (manifest.json).
  *
  * Small enough that the fixture is a few MB and every commune's real
  * open-data value can be captured and checked, large enough to read as a real
