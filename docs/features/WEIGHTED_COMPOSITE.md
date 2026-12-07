@@ -42,8 +42,10 @@ position that indexes that palette.
 A composite sits outside all three. Its inputs are already-flipped scores, so the weighted mean is
 in 100-is-good space. It has no `higher_is_better` of its own — "some temperature and some
 rainfall" has no raw direction — and no raw-ordered palette. Running it through
-`interpolateColor()` would apply an inversion undoing a flip that never happened, reversing the map
-for every lower-is-better criterion **with no error**: the map keeps rendering, just backwards.
+`interpolateColor()` would borrow one criterion's palette and direction and apply an inversion
+undoing a flip that never happened. Whether the result then renders backwards depends on that
+palette (`composite.test.ts` shows one where it happens to agree and one where it does not), and
+when it does, it renders backwards **with no error**.
 
 So the composite has its own ramp — `compositeColor()` in `src/lib/map/colors.ts`, authored
 good-to-bad, mapping 100 → green directly, taking no `Criterion` argument at all. The regression is
@@ -51,9 +53,10 @@ pinned by `src/lib/map/composite.test.ts`.
 
 ## Missing data
 
-Coverage is partial and uneven — real coverage is ~3% (the database was scored against a truncated
-population and never re-ingested), so "this commune lacks a weighted criterion" is the *common*
-case. Three options were considered:
+Coverage is partial and uneven, so "this commune lacks a weighted criterion" is the *common* case.
+The live database's scores were computed against a truncated reference population (~3% of France;
+see `docs/data/pipeline.md`), and its own coverage has not been measured since; in the Loire
+fixture, coverage ranges from 0 to 320 of 320 communes per criterion (`manifest.json`). Three options were considered:
 
 1. **Exclude the commune** → an almost-empty map; useless long before the data is fixed.
 2. **Substitute a neutral 50** → a full-looking map that asserts average performance on things
