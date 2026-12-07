@@ -26,6 +26,21 @@ cp .env.example .env.local
 # Configurer les variables Supabase dans .env.local
 ```
 
+### Sans identifiants Supabase
+
+La carte **et le panneau d'administration** sont utilisables sans aucun identifiant, sur des données
+de test :
+
+```bash
+echo "ARCHIMAP_FIXTURE=1" > .env.local   # la fixture (données réelles, Loire) est déjà versionnée
+bun run dev                        # puis /map, ou /admin (mot de passe : dev)
+```
+
+En mode fixture, aucune écriture n'est enregistrée : chaque modification est appliquée en mémoire et
+signalée comme non persistée. Sans le drapeau — donc en production — rien de tout cela ne s'exécute.
+
+Voir [`docs/development/RUNNING_WITHOUT_CREDENTIALS.md`](docs/development/RUNNING_WITHOUT_CREDENTIALS.md).
+
 ## Développement
 
 ```bash

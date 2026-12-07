@@ -43,3 +43,17 @@ next-env.d.ts
 
 # generated SQL files (large)
 scripts/ingest/sql/
+
+# The built fixture IS committed: it is what the public demo serves, and Vercel
+# must not depend on geo.api.gouv.fr being up at build time. Regenerate with
+#   bun run scripts/fixture/capture-real.ts --dept 42 && bun run fixture:build
+# Raw captures stay out — they are national and large.
+
+# screenshots from scripts/dev/screenshot-map.mjs
+/.screenshots/
+
+# raw real-data capture (scripts/fixture/capture-real.ts)
+/fixtures-raw/
+
+# agent worktrees (checkouts of this repo, nested)
+/.claude/worktrees/

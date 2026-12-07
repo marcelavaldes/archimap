@@ -1,0 +1,137 @@
+{
+  "generatedAt": "2026-09-07T09:00:32.843Z",
+  "region": {
+    "departements": [
+      "42"
+    ],
+    "label": "Loire (42)",
+    "center": [
+      4.15,
+      45.72
+    ],
+    "zoom": 8.6
+  },
+  "communeCount": 320,
+  "criteriaShipped": [
+    "temperature",
+    "sunshine",
+    "rainfall",
+    "propertyPrice",
+    "localTax",
+    "publicTransport",
+    "internetSpeed",
+    "crimeRate",
+    "culturalVenues",
+    "employmentRate",
+    "medianIncome"
+  ],
+  "criteriaOmitted": [
+    "hospitalAccess"
+  ],
+  "provenance": {
+    "temperature": {
+      "status": "real",
+      "source": "Météo France — réanalyse SAFRAN/SIM2, maille 8 km (2025)",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 37,
+      "coverage": 1,
+      "scoredAgainst": 34746
+    },
+    "sunshine": {
+      "status": "real",
+      "source": "Météo France — données climatologiques mensuelles, 189 postes héliographiques (2025)",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 5,
+      "coverage": 1,
+      "scoredAgainst": 34927
+    },
+    "rainfall": {
+      "status": "real",
+      "source": "Météo France — réanalyse SAFRAN/SIM2, maille 8 km (2025)",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 35,
+      "coverage": 1,
+      "scoredAgainst": 34746
+    },
+    "propertyPrice": {
+      "status": "real",
+      "source": "DVF - data.gouv.fr (geo-dvf bulk export)",
+      "sourceDate": "2026-09-07",
+      "communes": 307,
+      "distinctScores": 64,
+      "coverage": 0.959,
+      "scoredAgainst": 28737
+    },
+    "localTax": {
+      "status": "real",
+      "source": "DGFiP - Fiscalité Locale",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 58,
+      "coverage": 1,
+      "scoredAgainst": 34874
+    },
+    "hospitalAccess": {
+      "status": "no-data",
+      "reason": "capture missing, empty, or degenerate"
+    },
+    "publicTransport": {
+      "status": "real",
+      "source": "transport.data.gouv.fr",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 4,
+      "coverage": 1,
+      "scoredAgainst": 34969
+    },
+    "internetSpeed": {
+      "status": "real",
+      "source": "ARCEP - Ma Connexion Internet",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 12,
+      "coverage": 1,
+      "scoredAgainst": 34870
+    },
+    "crimeRate": {
+      "status": "real",
+      "source": "SSMSI - Ministère de l'Intérieur",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 77,
+      "coverage": 1,
+      "scoredAgainst": 34875
+    },
+    "culturalVenues": {
+      "status": "real",
+      "source": "Ministère de la Culture - Basilic",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 47,
+      "coverage": 1,
+      "scoredAgainst": 34957
+    },
+    "employmentRate": {
+      "status": "real",
+      "source": "INSEE - Recensement de la Population",
+      "sourceDate": "2026-09-07",
+      "communes": 320,
+      "distinctScores": 72,
+      "coverage": 1,
+      "scoredAgainst": 34840
+    },
+    "medianIncome": {
+      "status": "real",
+      "source": "INSEE - Filosofi",
+      "sourceDate": "2026-09-07",
+      "communes": 313,
+      "distinctScores": 74,
+      "coverage": 0.978,
+      "scoredAgainst": 30794
+    }
+  },
+  "note": "Real open data. Scores are scaled nationally between the 2nd- and 98th-percentile values (not percentile ranks); rows filtered to the demo région."
+}
