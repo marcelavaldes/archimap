@@ -10,7 +10,9 @@
  * top of Supabase, so a fresh clone could not even reach its login form.
  *
  * With ARCHIMAP_FIXTURE=1 the read routes short-circuit to static files under
- * public/fixtures/ (built by `bun run fixture:build`, gitignored). The Supabase
+ * public/fixtures/ (built by `bun run fixture:build`, and committed so the demo
+ * deploy needs no network at build time — so those files are served by every
+ * deployment and must never be read as a fixture-mode signal). The Supabase
  * code paths are untouched and unreachable in this mode; with the flag unset —
  * the default, including production — nothing below runs at all.
  *

@@ -12,10 +12,12 @@ import { useEffect, useState } from 'react';
  * data is real open data rather than invented, and lists each criterion's
  * actual source and coverage so a claim can be checked instead of trusted.
  *
- * It self-detects: the component fetches the fixture manifest, which only
- * exists when the fixture has been built and is being served. On a real
- * Supabase-backed deployment the fetch 404s and nothing renders, so this cannot
- * mislabel live data as a demo.
+ * It self-detects from the server, not from the files. The fixture is committed
+ * under public/fixtures/, so /fixtures/manifest.json is served by every
+ * deployment, live ones included; its presence proves nothing. The banner first
+ * asks /api/criteria and renders only if that response carries
+ * X-Archimap-Fixture: 1, which the API sets only when ARCHIMAP_FIXTURE=1. A
+ * Supabase-backed deployment answers without the header and nothing renders.
  */
 
 interface Provenance {
@@ -44,8 +46,9 @@ export function DemoBanner() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/fixtures/manifest.json')
-      .then((r) => (r.ok ? r.json() : null))
+    fetch('/api/criteria')
+      .then((r) => (r.headers.get('X-Archimap-Fixture') === '1' ? fetch('/fixtures/manifest.json') : null))
+      .then((r) => (r?.ok ? r.json() : null))
       .then((m) => {
         if (!cancelled) setManifest(m);
       })

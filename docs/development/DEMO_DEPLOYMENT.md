@@ -48,8 +48,9 @@ Expect criteria JSON, and an `X-Archimap-Fixture: 1` response header. If you get
 not set on that environment.
 
 On `/map` the amber **Démo** banner should be visible at the top. If it is missing, the app
-is not in fixture mode — the banner self-detects by fetching `/fixtures/manifest.json`, so
-it can never mislabel a live Supabase deployment as a demo.
+is not in fixture mode. The banner renders only when `/api/criteria` answers with
+`X-Archimap-Fixture: 1`; the manifest file alone is not the signal, because it is committed
+and therefore served by every deployment, live ones included.
 
 ## What a viewer sees, and what they should be told
 
