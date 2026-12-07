@@ -90,8 +90,10 @@ export function DemoBanner() {
         <div className="mt-1 p-3 rounded-lg bg-white border border-gray-200 shadow-lg text-xs max-h-[60vh] overflow-y-auto">
           <p className="text-gray-600 mb-3 leading-snug">
             Données publiques réelles, filtrées sur {manifest.region.label}. Les scores sont
-            des <strong>percentiles nationaux</strong> : un score de 30 signifie « 30ᵉ
-            percentile en France », pas au sein du département.
+            calculés <strong>à l&apos;échelle nationale</strong> : chaque critère est ramené
+            sur 0–100 entre les valeurs des communes françaises du 2ᵉ et du 98ᵉ percentile
+            (100 = le plus favorable), pas au sein du département. Un score de 30 n&apos;est
+            donc pas un rang : il place la valeur à 30 % de cet écart.
           </p>
 
           <table className="w-full text-left">

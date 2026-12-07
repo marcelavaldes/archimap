@@ -19,9 +19,9 @@
  *
  * SCORING IS NATIONAL, ON PURPOSE. Values are fetched and scored across all of
  * France exactly as the real pipeline does, and only then filtered to the target
- * département. A Loire commune scoring 30 therefore means "30th percentile in
- * France", which is what the real database would hold — not "30th percentile
- * within Loire", which would look better on the map and mean something else.
+ * département. A Loire commune's score is therefore scaled against France's
+ * 2nd/98th-percentile values, which is what the real database would hold — not
+ * against Loire's, which would look better on the map and mean something else.
  * The download is large at capture time; the fixture that ships is small.
  *
  * Usage:

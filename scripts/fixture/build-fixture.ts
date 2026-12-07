@@ -420,9 +420,9 @@ async function main() {
       communes: inRegion,
       distinctScores,
       coverage: Number((inRegion / communeMeta.size).toFixed(3)),
-      // Scores are national percentiles: values were fetched and scored across
-      // all of France, then filtered here. A score of 30 means 30th percentile
-      // nationally, not within the demo région.
+      // Scores are scaled nationally: values were fetched and scored across all
+      // of France (2nd/98th-percentile clip, scoreFromBounds), then filtered
+      // here. They are not percentile ranks, and not relative to the demo région.
       scoredAgainst: capture.nationalCount,
     };
     console.log(
@@ -464,7 +464,7 @@ async function main() {
         criteriaShipped: shipped.map((c) => c.id),
         criteriaOmitted: allCriteria.filter((c) => !shipped.some((s) => s.id === c.id)).map((c) => c.id),
         provenance,
-        note: 'Real open data. Scores are national percentiles; rows filtered to the demo région.',
+        note: 'Real open data. Scores are scaled nationally between the 2nd- and 98th-percentile values (not percentile ranks); rows filtered to the demo région.',
       },
       null,
       2

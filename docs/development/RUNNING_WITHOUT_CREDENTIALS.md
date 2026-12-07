@@ -35,7 +35,7 @@ To deploy this publicly, see [`DEMO_DEPLOYMENT.md`](./DEMO_DEPLOYMENT.md).
 | `admin-criteria.json` | all 12 rows in raw `criteria`-table shape, for the admin screens. The four columns the public projection drops (`enabled`, `display_order`, `ingestion_type`, `api_config`) are what those screens edit — and a criterion whose source is broken is exactly what an operator needs to see, so this file keeps all of them |
 | `geo/regions.geojson` | 13 region outlines (france-geojson) |
 | `geo/communes-<dept>.geojson` | real commune contours for the scope in `src/lib/map/region.ts` (geo.api.gouv.fr) |
-| `scores.json` | real values and **national** percentile scores |
+| `scores.json` | real values and **nationally** scaled scores (2nd–98th percentile clip) |
 | `communes.json` | commune name / population / département |
 | `manifest.json` | per-criterion source, coverage and resolution |
 
@@ -75,8 +75,9 @@ changes** and the production ingestion path is untouched. The reference set come
 geo.api.gouv.fr instead, and writes are captured to gitignored `fixtures-raw/`.
 
 **Scoring stays national.** Values are fetched and scored across all of France exactly as
-the real pipeline does, and only then filtered to the demo département. A score of 30 means
-"30th percentile in France", not "30th percentile within Loire". The download is large at
+the real pipeline does, and only then filtered to the demo département. A score is scaled
+between the 2nd- and 98th-percentile values in France, not within Loire (and it is a scaled
+value, not a percentile rank). The download is large at
 capture time; the fixture that ships is small.
 
 ## How routes use it

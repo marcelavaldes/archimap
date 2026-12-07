@@ -133,5 +133,5 @@
       "scoredAgainst": 30794
     }
   },
-  "note": "Real open data. Scores are national percentiles; rows filtered to the demo région."
+  "note": "Real open data. Scores are scaled nationally between the 2nd- and 98th-percentile values (not percentile ranks); rows filtered to the demo région."
 }

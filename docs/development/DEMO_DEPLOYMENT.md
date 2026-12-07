@@ -17,7 +17,7 @@ Committed under `public/fixtures/` (~2.4 MB):
 | `geo/communes-42.geojson` | 320 real commune contours for Loire, from `geo.api.gouv.fr` |
 | `geo/regions.geojson` | 13 region outlines, for the no-criterion overview |
 | `criteria.json` | only the criteria that have real data |
-| `scores.json` | real values and **national** percentile scores |
+| `scores.json` | real values and **nationally** scaled scores (2nd–98th percentile clip) |
 | `communes.json` | name / population / département |
 | `manifest.json` | per-criterion source, coverage and resolution — drives the demo banner |
 
@@ -59,8 +59,11 @@ and therefore served by every deployment, live ones included.
   request and France is ~50 MB. Splitting geometry out to tiles is tasket `20260826-1610`.
 - **Real open data, partial coverage.** Only the criteria listed in the banner have data.
   The rest are named as unavailable and are **not** simulated.
-- **Scores are national percentiles.** A commune scoring 30 sits at the 30th percentile in
-  France, not within Loire. This matters when reading the map: a département that is
+- **Scores are scaled nationally, and they are not percentile ranks.** Each criterion maps
+  linearly onto 0–100 between the values of the 2nd- and 98th-percentile communes in France,
+  with 100 always the favourable end (`scoreFromBounds` in `src/lib/admin/scoring.ts`). A
+  score of 30 places a commune's value 30% of the way along that national range, not
+  within Loire, and says nothing direct about how many communes rank below it. This matters when reading the map: a département that is
   uniformly middling nationally will look uniformly middling here, and that is correct.
 - **Some sources are coarse.** The banner's *Nuances* column is how many distinct values a
   source resolves across the département. Météo France SYNOP resolves 3, because it has 60
