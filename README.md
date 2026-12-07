@@ -32,8 +32,7 @@ La carte **et le panneau d'administration** sont utilisables sans aucun identifi
 de test :
 
 ```bash
-bun run fixture:build              # une fois — géométries réelles des communes
-echo "ARCHIMAP_FIXTURE=1" > .env.local
+echo "ARCHIMAP_FIXTURE=1" > .env.local   # la fixture (données réelles, Loire) est déjà versionnée
 bun run dev                        # puis /map, ou /admin (mot de passe : dev)
 ```
 
