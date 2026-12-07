@@ -102,6 +102,14 @@ describe('with ARCHIMAP_FIXTURE=1 in development', () => {
     expect(getAdminPassword()).toBe(REAL_PASSWORD);
   });
 
+  test('a configured but too-short secret is refused, not replaced by the published key', () => {
+    // The substitute exists for a clone with *no* secret. Someone who set one has
+    // a real deployment in mind; swapping their weak key for a key published in
+    // this repo would let anyone who reads the source forge a session.
+    env({ fixture: '1', nodeEnv: 'development', secret: 'short', password: REAL_PASSWORD });
+    expect(getSessionSecret()).toBeNull();
+  });
+
   test('the substitute password is not the substitute signing key', () => {
     env({ fixture: '1', nodeEnv: 'development' });
     expect(getSessionSecret()).not.toBe(getAdminPassword());

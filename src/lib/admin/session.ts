@@ -58,7 +58,9 @@ const FIXTURE_SESSION_SECRET = 'archimap-fixture-mode-signing-key-not-a-secret-0
  */
 export function getSessionSecret(): string | null {
   const secret = process.env.ADMIN_SESSION_SECRET;
-  if (secret && secret.length >= MIN_SECRET_LENGTH) return secret;
+  // A configured secret is never replaced, even a too-short one: it is refused.
+  // The published substitute is only for a clone that set no secret at all.
+  if (secret) return secret.length >= MIN_SECRET_LENGTH ? secret : null;
   if (isFixtureAdminAllowed()) return FIXTURE_SESSION_SECRET;
   return null;
 }
