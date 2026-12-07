@@ -41,14 +41,14 @@ branch was already built before the variable existed — env changes do not retr
 
 ## Verifying it worked
 
-    curl -s https://<preview-url>/api/criteria | head -c 200
+    curl -s -D - -o /dev/null https://<preview-url>/api/criteria | grep -i x-archimap-fixture
 
-Expect criteria JSON, and an `X-Archimap-Fixture: 1` response header. If you get
+Expect `x-archimap-fixture: 1`. If you get
 *"Your project's URL and Key are required to create a Supabase client!"*, the variable is
 not set on that environment.
 
-On `/map` the amber **Démo** banner should be visible at the top. If it is missing, the app
-is not in fixture mode. The banner renders only when `/api/criteria` answers with
+On `/map` the amber **Démo** banner should be visible at the top. If it is missing, either
+the app is not in fixture mode or `/fixtures/manifest.json` failed to load. The banner renders only when `/api/criteria` answers with
 `X-Archimap-Fixture: 1`; the manifest file alone is not the signal, because it is committed
 and therefore served by every deployment, live ones included.
 
@@ -62,8 +62,8 @@ and therefore served by every deployment, live ones included.
 - **Scores are scaled nationally, and they are not percentile ranks.** Each criterion maps
   linearly onto 0–100 between the values of the 2nd- and 98th-percentile communes in France,
   with 100 always the favourable end (`scoreFromBounds` in `src/lib/admin/scoring.ts`). A
-  score of 30 places a commune's value 30% of the way along that national range, not
-  within Loire, and says nothing direct about how many communes rank below it. This matters when reading the map: a département that is
+  score of 30 places a commune 30% of the way from the least to the most favourable end of
+  that national range (rounded, and clipped at both ends), not within Loire, and says nothing direct about how many communes rank below it. This matters when reading the map: a département that is
   uniformly middling nationally will look uniformly middling here, and that is correct.
 - **Some sources are coarse.** The banner's *Nuances* column is how many distinct values a
   source resolves across the département. Sunshine resolves 5, because it comes from 189
