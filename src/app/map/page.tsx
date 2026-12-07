@@ -57,12 +57,11 @@ export default function MapPage() {
   // still in flight, and the loser must not draw over the winner.
   const loadGeneration = useRef(0);
 
-  // Read inside loadComposite without making it a dependency — a weight change
-  // must recolour, never reload.
-  const weightsRef = useRef(weights);
-  useEffect(() => {
-    weightsRef.current = weights;
-  }, [weights]);
+  // Called by loadComposite without making applyWeights a dependency — a weight
+  // change must recolour, never reload. applyWeights is rebuilt on every weight
+  // change, so depending on it directly re-ran the whole composite load (remove
+  // layers, refetch if uncached, rebuild source, flyTo) on each slider step.
+  const applyWeightsRef = useRef<() => void>(() => {});
 
   const removeManagedLayers = useCallback((mapInstance: maplibregl.Map) => {
     MANAGED_SOURCES.forEach((sourceId) => {
@@ -372,6 +371,10 @@ export default function MapPage() {
     });
   }, [weights]);
 
+  useEffect(() => {
+    applyWeightsRef.current = applyWeights;
+  }, [applyWeights]);
+
   /**
    * Enter composite mode: fetch geometry and every criterion's scores once,
    * then hand off to applyWeights for the colouring.
@@ -497,8 +500,8 @@ export default function MapPage() {
 
     mapInstance.flyTo({ center: DEMO_REGION.center, zoom: DEMO_REGION.zoom, duration: 1000 });
 
-    applyWeights();
-  }, [criteria, removeManagedLayers, applyWeights]);
+    applyWeightsRef.current();
+  }, [criteria, removeManagedLayers]);
 
   // Initialize map (only once)
   useEffect(() => {
