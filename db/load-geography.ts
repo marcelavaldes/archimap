@@ -2,7 +2,11 @@
 /**
  * Load regions, départements and communes into a self-hosted ArchiMap database.
  *
- *   bun run db/load-geography.ts | psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1
+ *   ( set -o pipefail; bun run db/load-geography.ts | psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 )
+ *
+ * pipefail matters: on a failed download this script writes nothing to stdout,
+ * and psql given an empty input exits 0, so without it the pipeline reports
+ * success over an empty database.
  *
  * Writes one SQL transaction to stdout; it never connects to a database itself,
  * so it needs no credential. Run it after db/migrate.sh.

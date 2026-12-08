@@ -2,7 +2,7 @@
 #
 #   bash db/generate-selfhost-env.sh          # once: writes .env with fresh secrets
 #   docker compose up -d --build              # database, migrations, PostgREST, app
-#   bun run db/load-geography.ts | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1
+#   ( set -o pipefail; bun run db/load-geography.ts | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1 )
 #   set -a; . ./.env; set +a
 #   POSTGREST_URL=http://127.0.0.1:${ARCHIMAP_POSTGREST_PORT:-3001} POSTGREST_SERVICE_JWT=$ARCHIMAP_SERVICE_JWT \
 #     bun run db/ingest.ts --all
