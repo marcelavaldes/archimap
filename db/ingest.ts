@@ -5,8 +5,11 @@
  *   POSTGREST_URL=… POSTGREST_SERVICE_JWT=… bun run db/ingest.ts internetSpeed temperature
  *   POSTGREST_URL=… POSTGREST_SERVICE_JWT=… bun run db/ingest.ts --all
  *
- * Does what POST /api/admin/ingestion/[criterionId]/run does: the same runner,
- * then the criterion's last_updated stamp. Reach for this instead of the admin
+ * Runs the same runner as POST /api/admin/ingestion/[criterionId]/run, then
+ * stamps the criterion's last_updated. Stricter than that route about when: a
+ * run that wrote 0 rows or had any failed batch is reported as a failure and is
+ * not stamped (db/ingest-verdict.ts), whereas the route stamps after any run
+ * that did not throw. Reach for this instead of the admin
  * panel when a runner downloads national files (DVF, ARCEP, SAFRAN) that would
  * strain the machine serving the app, or outlast an HTTP request.
  *
@@ -16,6 +19,7 @@
 
 import { ingestionRunners } from '@/lib/admin/ingestion-runners';
 import { createAdminClient } from '@/lib/admin/supabase';
+import { ingestFailure } from './ingest-verdict';
 
 const args = process.argv.slice(2);
 const ids = args.includes('--all') ? Object.keys(ingestionRunners) : args;
@@ -38,10 +42,10 @@ for (const id of ids) {
   console.log(`\n=== ${id} ===`);
   try {
     const result = await ingestionRunners[id]((message) => console.log(`  ${message}`));
-    // A runner whose source silently returned nothing still "succeeds" with 0
-    // rows. That is a failure for whoever reads this summary, and stamping
-    // last_updated would present an empty criterion as freshly updated.
-    if (result.inserted === 0) throw new Error('runner wrote 0 rows (its source returned no data)');
+    // A runner whose source returned nothing, or whose batches partly failed,
+    // still "succeeds". Both are failures for whoever reads this summary.
+    const failure = ingestFailure(result);
+    if (failure) throw new Error(failure);
     const { error } = await db
       .from('criteria')
       .update({ last_updated: new Date().toISOString().split('T')[0] })

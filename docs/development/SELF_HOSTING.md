@@ -22,9 +22,10 @@ migration job, PostgREST v13, and the app built from this repository.
 bash db/generate-selfhost-env.sh     # once: .env with fresh secrets (mode 0600)
 docker compose up -d --build         # database, migrations, PostgREST, app
 
-# first time only: geography, then the criteria
-bun run db/load-geography.ts \
-  | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1
+# first time only: geography, then the criteria. pipefail, so a failed download
+# fails the command instead of psql reading an empty input and exiting 0.
+( set -o pipefail; bun run db/load-geography.ts \
+  | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1 )
 set -a; . ./.env; set +a
 POSTGREST_URL=http://127.0.0.1:3001 POSTGREST_SERVICE_JWT=$ARCHIMAP_SERVICE_JWT \
   bun run db/ingest.ts --all

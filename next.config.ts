@@ -16,29 +16,21 @@ const nextConfig: NextConfig = {
   output: "standalone",
 
   /**
-   * Cache-Control for the API surface.
+   * Cache-Control for the admin API: never stored anywhere, because it is only
+   * reachable with a session cookie.
    *
-   * These rules used to live in vercel.json, which stops being read the moment
-   * the app is served by anything other than Vercel. They are real behaviour,
-   * not platform decoration — the public read routes are static fixture data
-   * that should sit in a CDN or browser cache, and the admin routes must never
-   * be stored anywhere, because they are only reachable with a session cookie.
+   * Only the admin rule lives here. A header set in this config is written to
+   * the response before the route handler's own headers, and Next then keeps it
+   * (send-response.js appends a handler header only when none is present), so a
+   * blanket public rule here would override every route's own policy: the
+   * fixture routes' `no-store`, the five-minute search and criteria lifetimes,
+   * and it would also make 400 and 500 answers publicly cacheable for an hour.
+   * The public read routes therefore set their own Cache-Control on success.
    *
-   * The negative lookahead is what keeps the two apart: /api/admin/* must not
-   * pick up the public rule, and Next applies every matching rule rather than
-   * only the first, so excluding it in the pattern is the only way.
+   * vercel.json still carries both rules for the Vercel deployment.
    */
   async headers() {
     return [
-      {
-        source: "/api/:path((?!admin).*)",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
-          },
-        ],
-      },
       {
         source: "/api/admin/:path*",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],

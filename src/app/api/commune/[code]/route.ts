@@ -95,6 +95,8 @@ export async function GET(request: Request, { params }: RouteParams) {
         nom: region.nom,
       } : null,
       criteria,
+    }, {
+      headers: { 'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400' },
     });
   } catch (error) {
     console.error('Error in commune API:', error);
@@ -149,5 +151,7 @@ async function fixtureCommune(request: Request, code: string) {
       : null,
     region: DEMO_REGION.region,
     criteria,
+  }, {
+    headers: { 'Cache-Control': 'no-store', 'X-Archimap-Fixture': '1' },
   });
 }
