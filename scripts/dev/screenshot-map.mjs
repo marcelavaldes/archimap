@@ -16,6 +16,10 @@
  *   --out <dir>      default ./.screenshots (gitignored)
  *   --scenario <id>  single | composite | all   (default all)
  *
+ * Behind HTTP basic auth (a protected demo deployment), set SHOT_USER and
+ * SHOT_PASSWORD in the environment. They are read from the environment rather
+ * than flags so the password never sits in argv, where `ps` shows it.
+ *
  * IMPORTANT — waiting. MapLibre tiles ~25 MB of commune GeoJSON in a worker,
  * which under software WebGL takes ~15 s on a modest box. A fixed sleep will
  * photograph an empty map and invite the conclusion that the choropleth is
@@ -106,7 +110,10 @@ const chromium = await loadChromium();
 await mkdir(OUT, { recursive: true });
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const httpCredentials = process.env.SHOT_USER
+  ? { username: process.env.SHOT_USER, password: process.env.SHOT_PASSWORD ?? '' }
+  : undefined;
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, httpCredentials });
 const noise = /WebGL|GroupMarker|DevTools|HMR|Fast Refresh|SwiftShader/;
 page.on('console', (m) => {
   if (m.type() === 'error' && !noise.test(m.text())) console.log('  [console.error]', m.text());

@@ -7,8 +7,8 @@ Système d'analyse territoriale pour comparer les communes françaises avec des 
 - **Frontend:** Next.js 16 + React 19 + TypeScript
 - **Styling:** Tailwind CSS 4
 - **Cartes:** MapLibre GL JS
-- **Backend:** Supabase (PostgreSQL + PostGIS)
-- **Déploiement:** Vercel
+- **Backend:** PostgreSQL + PostGIS, servi par PostgREST — auto-hébergé ou Supabase
+- **Déploiement:** conteneur Docker auto-hébergé (`compose.yaml`, voir `docs/development/SELF_HOSTING.md`) ; Vercel reste possible
 
 ## Installation
 

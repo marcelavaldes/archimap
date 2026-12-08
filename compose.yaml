@@ -1,0 +1,78 @@
+# ArchiMap, self-hosted: PostgreSQL + PostGIS, PostgREST, and the app.
+#
+#   bash db/generate-selfhost-env.sh          # once: writes .env with fresh secrets
+#   docker compose up -d --build              # database, migrations, PostgREST, app
+#   bun run db/load-geography.ts | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1
+#   set -a; . ./.env; set +a
+#   POSTGREST_URL=http://127.0.0.1:${ARCHIMAP_POSTGREST_PORT:-3001} POSTGREST_SERVICE_JWT=$ARCHIMAP_SERVICE_JWT \
+#     bun run db/ingest.ts --all
+#
+# Then open http://localhost:3000/map. See docs/development/SELF_HOSTING.md.
+#
+# Every variable read from .env is prefixed ARCHIMAP_ on purpose: Compose lets
+# the shell environment override .env, and a JWT_SECRET or POSTGRES_PASSWORD
+# exported for some other project would silently replace ours.
+#
+# Only the app is meant to face users. The database publishes no port, and
+# PostgREST is bound to 127.0.0.1 so an operator can run ingestion from the host;
+# remove that mapping if ingestion runs elsewhere.
+
+services:
+  db:
+    image: postgis/postgis:17-3.5-alpine
+    environment:
+      POSTGRES_DB: archimap
+      POSTGRES_PASSWORD: ${ARCHIMAP_DB_PASSWORD:?run db/generate-selfhost-env.sh}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first-boot init the image runs a socket-only server
+      # that a socket probe would report as ready too early.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "archimap"]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # One-shot: roles, then every migration not yet in public.schema_migrations.
+  migrate:
+    image: postgis/postgis:17-3.5-alpine
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://postgres:${ARCHIMAP_DB_PASSWORD}@db:5432/archimap
+      AUTHENTICATOR_PASSWORD: ${ARCHIMAP_AUTHENTICATOR_PASSWORD:?run db/generate-selfhost-env.sh}
+    volumes:
+      - ./db:/w/db:ro
+      - ./supabase/migrations:/w/supabase/migrations:ro
+    entrypoint: ["bash", "/w/db/migrate.sh"]
+    restart: "no"
+
+  rest:
+    image: postgrest/postgrest:v13.0.4
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${ARCHIMAP_AUTHENTICATOR_PASSWORD}@db:5432/archimap
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_JWT_SECRET: ${ARCHIMAP_JWT_SECRET:?run db/generate-selfhost-env.sh}
+    ports:
+      - "127.0.0.1:${ARCHIMAP_POSTGREST_PORT:-3001}:3000"
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      rest: { condition: service_started }
+    environment:
+      POSTGREST_URL: http://rest:3000
+      POSTGREST_SERVICE_JWT: ${ARCHIMAP_SERVICE_JWT:?run db/generate-selfhost-env.sh}
+      ADMIN_PASSWORD: ${ARCHIMAP_ADMIN_PASSWORD:?run db/generate-selfhost-env.sh}
+      ADMIN_SESSION_SECRET: ${ARCHIMAP_ADMIN_SESSION_SECRET:?run db/generate-selfhost-env.sh}
+    ports:
+      - "${ARCHIMAP_APP_PORT:-3000}:3000"
+    restart: unless-stopped
+
+volumes:
+  db-data:

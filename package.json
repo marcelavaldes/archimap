@@ -16,7 +16,7 @@
     "dev:shots": "node scripts/dev/screenshot-map.mjs"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.8.0",
+    "@supabase/postgrest-js": "2.95.3",
     "@supabase/supabase-js": "^2.95.3",
     "jszip": "^3.10.1",
     "lucide-react": "^0.564.0",

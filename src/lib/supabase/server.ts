@@ -1,29 +1,12 @@
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { createDbClient, type DbClient } from '@/lib/db/rest';
 
-export async function createClient() {
-  const cookieStore = await cookies();
-
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // The `setAll` method was called from a Server Component.
-            // This can be ignored if you have middleware refreshing
-            // user sessions.
-          }
-        },
-      },
-    }
-  );
+/**
+ * Read-only database client for public routes and pages (PostgREST `anon` role).
+ *
+ * Kept under this path and name so the call sites did not change when the app
+ * stopped depending on Supabase; see src/lib/db/rest.ts for the backends.
+ * Async for the same reason: callers already `await` it.
+ */
+export async function createClient(): Promise<DbClient> {
+  return createDbClient('anon');
 }
