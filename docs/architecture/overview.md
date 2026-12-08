@@ -5,7 +5,7 @@
 > **Two deployments.** The diagram shows the Vercel + Supabase deployment. The same app also
 > runs self-hosted on PostgreSQL + PostGIS with a PostgREST container (`compose.yaml`, see
 > [SELF_HOSTING.md](../development/SELF_HOSTING.md)). In both, the app reaches the database only
-> through PostgREST (`src/lib/db/rest.ts`), and the data API routes run on the Node runtime;
+> through PostgREST (`src/lib/db/rest.ts`), and every API route runs on the Node runtime;
 > only the admin middleware runs on the Edge runtime.
 
 ```
