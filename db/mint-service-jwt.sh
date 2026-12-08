@@ -4,7 +4,10 @@
 #
 #   JWT_SECRET=… bash db/mint-service-jwt.sh
 #
-# The secret is read from the environment, never from argv. The token has no
+# The secret is read from the environment, not from this script's arguments.
+# It does reach openssl's command line (-macopt key:…), where another user on the
+# same host can read it in the process list while openssl runs; run this on a
+# machine whose other users you trust. The token has no
 # expiry, like a Supabase service-role key: rotate it by rotating JWT_SECRET,
 # which invalidates every token minted with the old one.
 #
