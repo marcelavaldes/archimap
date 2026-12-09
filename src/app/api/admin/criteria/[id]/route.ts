@@ -144,8 +144,14 @@ export async function PUT(
         .select('higher_is_better')
         .eq('id', id)
         .single();
-      if (readError || !stored) {
+      if (readError?.code === 'PGRST116' || (!readError && !stored)) {
         return NextResponse.json({ error: 'Criterion not found' }, { status: 404 });
+      }
+      if (readError || !stored) {
+        return NextResponse.json(
+          { error: `Reading the stored direction failed: ${readError?.message ?? 'no data'}` },
+          { status: 500 }
+        );
       }
       const refused = directionChangeRefused(id, body.higher_is_better, stored.higher_is_better);
       if (refused) return NextResponse.json({ error: refused }, { status: 409 });

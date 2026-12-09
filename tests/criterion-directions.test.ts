@@ -55,6 +55,7 @@ describe('directionMismatch', () => {
 // ── PUT /api/admin/criteria/[id] ────────────────────────────────────────────
 let stored = { id: 'rainfall', higher_is_better: false };
 let updates: Record<string, unknown>[] = [];
+let readError: { code?: string; message: string } | null = null;
 const client = {
   from: () => {
     let pending: Record<string, unknown> | null = null;
@@ -70,6 +71,7 @@ const client = {
           updates.push(pending);
           return { data: { ...stored, ...pending }, error: null };
         }
+        if (readError) return { data: null, error: readError };
         return { data: stored, error: null };
       },
     };
@@ -98,6 +100,7 @@ describe('PUT /api/admin/criteria/[id] and the direction', () => {
   beforeEach(() => {
     stored = { id: 'rainfall', higher_is_better: false };
     updates = [];
+    readError = null;
     delete process.env.ARCHIMAP_FIXTURE;
   });
 
@@ -117,5 +120,19 @@ describe('PUT /api/admin/criteria/[id] and the direction', () => {
     const res = await put({ higher_is_better: 'true' });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/must be a boolean/);
+  });
+
+  test('a failed read of the stored direction is a 500, not "not found"', async () => {
+    readError = { code: '08006', message: 'connection failure' };
+    const res = await put({ name: 'Pluie', higher_is_better: false });
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toMatch(/connection failure/);
+    expect(updates).toHaveLength(0);
+  });
+
+  test('a missing criterion is still a 404', async () => {
+    readError = { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' };
+    const res = await put({ name: 'Pluie', higher_is_better: false });
+    expect(res.status).toBe(404);
   });
 });
