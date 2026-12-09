@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdmin } from '@/lib/admin/auth';
 import { createAdminClient } from '@/lib/admin/supabase';
+import { CRITERION_DIRECTIONS } from '@/lib/admin/directions';
 import { isFixtureMode, type FixtureAdminCriterion } from '@/lib/fixture';
 import {
   FIXTURE_HEADER,
@@ -89,6 +90,25 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
+    if (body?.higher_is_better !== undefined && typeof body.higher_is_better !== 'boolean') {
+      return NextResponse.json({ error: 'higher_is_better must be a boolean' }, { status: 400 });
+    }
+    // A criterion with a runner takes its direction from the code: creating it
+    // with the other one would store a flag its runner refuses to ingest under
+    // and its CSV uploads refuse to score with (src/lib/admin/directions.ts).
+    const codeDirection: boolean | undefined =
+      typeof body?.id === 'string' ? (CRITERION_DIRECTIONS as Record<string, boolean>)[body.id] : undefined;
+    if (codeDirection !== undefined && body.higher_is_better !== undefined && body.higher_is_better !== codeDirection) {
+      return NextResponse.json(
+        {
+          error:
+            `"${body.id}" has an ingestion runner whose direction is higher_is_better = ${codeDirection} ` +
+            `(src/lib/admin/directions.ts). Create it with that direction, or change it in the code.`,
+        },
+        { status: 409, headers: isFixtureMode() ? FIXTURE_HEADER : undefined }
+      );
+    }
+
     const row = {
       id: body.id,
       name: body.name,
@@ -98,7 +118,7 @@ export async function POST(request: NextRequest) {
       unit: body.unit,
       source: body.source,
       last_updated: body.last_updated ?? null,
-      higher_is_better: body.higher_is_better ?? true,
+      higher_is_better: body.higher_is_better ?? codeDirection ?? true,
       color_scale_low: body.color_scale_low,
       color_scale_mid: body.color_scale_mid,
       color_scale_high: body.color_scale_high,

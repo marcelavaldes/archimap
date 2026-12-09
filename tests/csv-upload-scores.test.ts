@@ -12,6 +12,7 @@ import { NextRequest } from 'next/server';
 
 type Row = Record<string, unknown>;
 let upserted: Row[] = [];
+let storedDirection = false;
 
 const client = {
   from(table: string) {
@@ -20,7 +21,7 @@ const client = {
         select: () => q,
         eq: () => q,
         single: async () => ({
-          data: { id: 'rainfall', higher_is_better: false, source: 'test' },
+          data: { id: 'rainfall', higher_is_better: storedDirection, source: 'test' },
           error: null,
         }),
       };
@@ -58,6 +59,7 @@ function upload(csv: string) {
 describe('CSV upload scores (issue #4)', () => {
   beforeEach(() => {
     upserted = [];
+    storedDirection = false;
     delete process.env.ARCHIMAP_FIXTURE;
   });
 
@@ -77,5 +79,15 @@ describe('CSV upload scores (issue #4)', () => {
     expect(byCode.get('01001')?.rank_national).toBe(1);
     expect(byCode.get('01002')?.score).toBe(0);
     expect(byCode.get('01002')?.rank_national).toBe(2);
+  });
+
+  test('a stored direction that disagrees with the code is refused (issue #19)', async () => {
+    // rainfall is lower-is-better in src/lib/admin/directions.ts; scores derived
+    // under a flipped flag would be undone, inverted, by the next ingest.
+    storedDirection = true;
+    const res = await upload('commune_code,value\n01001,500\n01002,1500\n');
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/but the code says false/);
+    expect(upserted).toHaveLength(0);
   });
 });

@@ -180,14 +180,25 @@ export function CriterionForm({
       </div>
 
       <div className="flex items-center gap-4">
-        <label className="flex items-center gap-2 text-sm">
+        {/* The direction is fixed once a criterion exists: every stored score
+            and rank was computed for it (src/lib/admin/directions.ts). */}
+        <label
+          className="flex items-center gap-2 text-sm"
+          title={
+            isNew
+              ? undefined
+              : 'Fixé à la création : les scores et rangs stockés ont été calculés pour ce sens. Le changer demande une modification du code (src/lib/admin/directions.ts) et une réingestion.'
+          }
+        >
           <input
             type="checkbox"
             checked={form.higher_is_better}
             onChange={(e) => update('higher_is_better', e.target.checked)}
+            disabled={!isNew}
             className="rounded"
           />
           Plus élevé = meilleur
+          {!isNew && <span className="text-gray-500">(fixé)</span>}
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input

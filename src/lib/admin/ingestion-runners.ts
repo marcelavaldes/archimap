@@ -3,6 +3,7 @@
  * Each runner fetches data from a public API/dataset, calculates scores, and upserts to DB.
  */
 
+import { CRITERION_DIRECTIONS } from './directions';
 import { gunzipSync } from 'zlib';
 import JSZip from 'jszip';
 import { createAdminClient } from './supabase';
@@ -576,7 +577,7 @@ async function loadSafranAnnual(log: LogFn): Promise<SafranAnnual> {
 
 async function ingestTemperature(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'temperature';
-  const HIGHER_IS_BETTER = true; // warmer is "better" for livability
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -614,7 +615,7 @@ async function ingestTemperature(log: LogFn): Promise<IngestionResult> {
 
 async function ingestRainfall(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'rainfall';
-  const HIGHER_IS_BETTER = false; // less rain is "better" for livability
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -689,7 +690,7 @@ const SUNSHINE_MAX_KM = 150;
  */
 async function ingestSunshine(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'sunshine';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -890,7 +891,7 @@ async function ingestSunshine(log: LogFn): Promise<IngestionResult> {
 async function ingestCrimeRate(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'crimeRate';
   const SOURCE = 'SSMSI - Ministère de l\'Intérieur';
-  const HIGHER_IS_BETTER = false;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const DATASET_ID = '621df2954fa5a3b5a023e23c';
 
   log('Step 1: Fetching commune codes...');
@@ -981,7 +982,7 @@ async function ingestCrimeRate(log: LogFn): Promise<IngestionResult> {
 async function ingestEmploymentRate(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'employmentRate';
   const SOURCE = 'INSEE - Recensement de la Population';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -1316,7 +1317,7 @@ function frenchDecimal(raw: string | undefined): number | null {
 async function ingestMedianIncome(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'medianIncome';
   const SOURCE = 'INSEE - Filosofi';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const MELODI_CATALOG = 'https://api.insee.fr/melodi/catalog/DS_FILOSOFI_CC';
   const PINNED_FILE = 'https://api.insee.fr/melodi/file/DS_FILOSOFI_CC/DS_FILOSOFI_CC_2023_CSV_FR';
 
@@ -1430,7 +1431,7 @@ async function ingestMedianIncome(log: LogFn): Promise<IngestionResult> {
 async function ingestHospitalAccess(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'hospitalAccess';
   const SOURCE = 'INSEE - Base Permanente des Équipements';
-  const HIGHER_IS_BETTER = false; // lower distance is better
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -1567,7 +1568,7 @@ async function ingestHospitalAccess(log: LogFn): Promise<IngestionResult> {
 async function ingestPublicTransport(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'publicTransport';
   const SOURCE = 'transport.data.gouv.fr';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
 
   log('Step 1: Fetching commune codes...');
   const validCodes = await getCommuneCodes();
@@ -1697,7 +1698,7 @@ function foldArrondissementToCommune(code: string): string {
 async function ingestCulturalVenues(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'culturalVenues';
   const SOURCE = 'Ministère de la Culture - Basilic';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const DATASET_ID = '61777ddaa9101d073e5506cd';
 
   log('Step 1: Fetching commune codes...');
@@ -1803,7 +1804,7 @@ async function ingestCulturalVenues(log: LogFn): Promise<IngestionResult> {
 async function ingestLocalTax(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'localTax';
   const SOURCE = 'DGFiP - Fiscalité Locale';
-  const HIGHER_IS_BETTER = false;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const DATASET = 'https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/fiscalite-locale-des-particuliers';
 
   log('Step 1: Fetching commune codes...');
@@ -1905,7 +1906,7 @@ async function ingestLocalTax(log: LogFn): Promise<IngestionResult> {
 async function ingestInternetSpeed(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'internetSpeed';
   const SOURCE = 'ARCEP - Ma Connexion Internet';
-  const HIGHER_IS_BETTER = true;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const CSV_URL = 'https://data.arcep.fr/fixe/maconnexioninternet/statistiques/last/commune/commune_debit.csv';
 
   log('Step 1: Fetching commune codes...');
@@ -2232,7 +2233,7 @@ function medianOf(values: number[]): number {
 async function ingestPropertyPrice(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'propertyPrice';
   const SOURCE = 'DVF - data.gouv.fr (geo-dvf bulk export)';
-  const HIGHER_IS_BETTER = false;
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
   const YEARS_OF_HISTORY = 3;
   /** A median over fewer sales than this is one transaction wearing a disguise. */
   const MIN_TRANSACTIONS = 3;

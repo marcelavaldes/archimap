@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { verifyAdmin } from '@/lib/admin/auth';
 import { createAdminClient } from '@/lib/admin/supabase';
 import { ingestionRunners } from '@/lib/admin/ingestion-runners';
+import { directionMismatch } from '@/lib/admin/directions';
 import { isFixtureMode, type FixtureAdminCriterion } from '@/lib/fixture';
 import { NOT_PERSISTED, fixtureCriterion } from '@/lib/fixture/admin';
 
@@ -37,14 +38,14 @@ export async function POST(
   // into an HTML 500, the ingestion page's `await res.json()` choked on the
   // HTML, and the operator was told "Connection lost" for what is a missing
   // environment variable.
-  let criterion: Pick<FixtureAdminCriterion, 'id' | 'name' | 'ingestion_type' | 'api_config'> | null;
+  let criterion: Pick<FixtureAdminCriterion, 'id' | 'name' | 'ingestion_type' | 'api_config' | 'higher_is_better'> | null;
   try {
     if (fixture) {
       criterion = await fixtureCriterion(request, criterionId);
     } else {
       const { data } = await createAdminClient()
         .from('criteria')
-        .select('id, name, ingestion_type, api_config')
+        .select('id, name, ingestion_type, api_config, higher_is_better')
         .eq('id', criterionId)
         .single();
       criterion = data;
@@ -55,6 +56,11 @@ export async function POST(
 
   if (!criterion) return jsonError('Criterion not found', 404);
   if (criterion.ingestion_type !== 'api') return jsonError('Criterion is not API-based', 400);
+
+  // The runner scores with the direction in the code; refuse to write scores
+  // that would disagree with the stored flag the map colours by (issue #19).
+  const mismatch = directionMismatch(criterionId, criterion.higher_is_better);
+  if (mismatch) return jsonError(mismatch, 409);
 
   const runner = ingestionRunners[criterionId];
   if (!runner) return jsonError(`No ingestion runner for ${criterionId}`, 400);

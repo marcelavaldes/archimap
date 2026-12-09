@@ -20,6 +20,7 @@
 import { ingestionRunners } from '@/lib/admin/ingestion-runners';
 import { createAdminClient } from '@/lib/admin/supabase';
 import { ingestFailure } from './ingest-verdict';
+import { directionMismatch } from '@/lib/admin/directions';
 
 const args = process.argv.slice(2);
 const ids = args.includes('--all') ? Object.keys(ingestionRunners) : args;
@@ -41,6 +42,17 @@ for (const id of ids) {
   const started = Date.now();
   console.log(`\n=== ${id} ===`);
   try {
+    // The runner scores with the direction in the code; refuse when the stored
+    // flag the map colours by says otherwise (issue #19).
+    const { data: stored, error: readError } = await db
+      .from('criteria')
+      .select('higher_is_better')
+      .eq('id', id)
+      .single();
+    if (readError || !stored) throw new Error(`reading criteria.${id}: ${readError?.message ?? 'not found'}`);
+    const mismatch = directionMismatch(id, stored.higher_is_better);
+    if (mismatch) throw new Error(mismatch);
+
     const result = await ingestionRunners[id]((message) => console.log(`  ${message}`));
     // A runner whose source returned nothing, or whose batches partly failed,
     // still "succeeds". Both are failures for whoever reads this summary.
