@@ -56,6 +56,7 @@ describe('directionMismatch', () => {
 let stored = { id: 'rainfall', higher_is_better: false };
 let updates: Record<string, unknown>[] = [];
 let readError: { code?: string; message: string } | null = null;
+let inserted: Record<string, unknown>[] = [];
 const client = {
   from: () => {
     let pending: Record<string, unknown> | null = null;
@@ -65,6 +66,10 @@ const client = {
       update: (data: Record<string, unknown>) => {
         pending = data;
         return q;
+      },
+      insert: (data: Record<string, unknown>) => {
+        inserted.push(data);
+        return { select: () => ({ single: async () => ({ data, error: null }) }) };
       },
       single: async () => {
         if (pending) {
@@ -85,6 +90,7 @@ process.env.ADMIN_SESSION_SECRET = 'd'.repeat(64);
 mock.module('@/lib/admin/supabase', () => ({ createAdminClient: () => client }));
 const { mintToken } = await import('@/lib/admin/session');
 const { PUT } = await import('@/app/api/admin/criteria/[id]/route');
+const { POST } = await import('@/app/api/admin/criteria/route');
 const token = await mintToken(process.env.ADMIN_SESSION_SECRET, Date.now());
 
 function put(body: unknown) {
@@ -134,5 +140,46 @@ describe('PUT /api/admin/criteria/[id] and the direction', () => {
     readError = { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' };
     const res = await put({ name: 'Pluie', higher_is_better: false });
     expect(res.status).toBe(404);
+  });
+});
+
+// ── POST /api/admin/criteria ────────────────────────────────────────────────
+function create(body: unknown) {
+  const req = new NextRequest('http://localhost/api/admin/criteria', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+  });
+  return POST(req);
+}
+
+describe('POST /api/admin/criteria and the direction', () => {
+  beforeEach(() => {
+    inserted = [];
+    delete process.env.ARCHIMAP_FIXTURE;
+  });
+
+  test('a criterion with a runner cannot be created with the other direction', async () => {
+    const res = await create({ id: 'rainfall', name: 'Pluie', higher_is_better: true });
+    expect(res.status).toBe(409);
+    expect(inserted).toHaveLength(0);
+  });
+
+  test('a criterion with a runner created without a direction takes the code one', async () => {
+    const res = await create({ id: 'rainfall', name: 'Pluie' });
+    expect(res.status).toBe(201);
+    expect(inserted[0]?.higher_is_better).toBe(false);
+  });
+
+  test('a criterion without a runner keeps the direction it is created with', async () => {
+    const res = await create({ id: 'myCsvCriterion', name: 'CSV', higher_is_better: false });
+    expect(res.status).toBe(201);
+    expect(inserted[0]?.higher_is_better).toBe(false);
+  });
+
+  test('a non-boolean direction is refused', async () => {
+    const res = await create({ id: 'myCsvCriterion', name: 'CSV', higher_is_better: 'false' });
+    expect(res.status).toBe(400);
+    expect(inserted).toHaveLength(0);
   });
 });
