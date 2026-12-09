@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdmin } from '@/lib/admin/auth';
 import { createAdminClient } from '@/lib/admin/supabase';
 import { normalizeToScore, calculateRanks, upsertCriterionValues, type CriterionRecord } from '@/lib/admin/scoring';
+import { directionMismatch } from '@/lib/admin/directions';
 import { isFixtureMode } from '@/lib/fixture';
 import { FIXTURE_HEADER, fixtureCriterion, fixtureWriteResult } from '@/lib/fixture/admin';
 
@@ -54,6 +55,17 @@ export async function POST(
         return NextResponse.json({ error: 'Criterion not found' }, { status: 404 });
       }
       criterion = data;
+    }
+
+    // A criterion with a runner scores with the direction in the code. Scores
+    // derived here from a flag that disagrees would be overwritten, in the other
+    // direction, by its next ingest (issue #19), so refuse them.
+    const mismatch = directionMismatch(criterionId, criterion.higher_is_better);
+    if (mismatch) {
+      return NextResponse.json(
+        { error: mismatch },
+        { status: 409, headers: isFixtureMode() ? FIXTURE_HEADER : undefined }
+      );
     }
 
     // Parse form data
