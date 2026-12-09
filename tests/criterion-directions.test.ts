@@ -28,10 +28,14 @@ describe('the direction table', () => {
   });
 
   test('no later migration changes a direction without the table knowing', () => {
-    // If one ever must, this test is the reminder to update directions.ts with it.
+    // A migration that changes a direction is listed here once directions.ts
+    // has been updated with it (the procedure in src/lib/admin/directions.ts).
+    // The seed check above then stops being the whole truth, so update it too.
+    const KNOWN_DIRECTION_MIGRATIONS: string[] = [];
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f > '20260226000100_seed_criteria.sql' && f.endsWith('.sql'))
-      .filter((f) => /higher_is_better/.test(readFileSync(join(MIGRATIONS, f), 'utf8')));
+      .filter((f) => /higher_is_better/.test(readFileSync(join(MIGRATIONS, f), 'utf8')))
+      .filter((f) => !KNOWN_DIRECTION_MIGRATIONS.includes(f));
     expect(later).toEqual([]);
   });
 

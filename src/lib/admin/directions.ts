@@ -14,7 +14,9 @@
  *   migration, so a fresh database starts in agreement.
  *
  * To change a direction: edit it here and in a new migration that updates
- * `criteria.higher_is_better`, then re-ingest the criterion.
+ * `criteria.higher_is_better`, list that migration in
+ * KNOWN_DIRECTION_MIGRATIONS in tests/criterion-directions.test.ts, then
+ * re-ingest the criterion.
  */
 export const CRITERION_DIRECTIONS = {
   temperature: true, // warmer is "better" for livability
