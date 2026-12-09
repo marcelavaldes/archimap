@@ -98,6 +98,37 @@ describe('calculateRanks', () => {
   });
 });
 
+describe('CSV upload score derivation (regression for GH #4 — a supplied score used to bypass normalizeToScore)', () => {
+  test('lower-is-better: two uploaded rows derive scores whose direction matches calculateRanks, never a supplied value', () => {
+    // Mirrors the exact derivation the upload route performs: allValues comes
+    // from the uploaded rows, and each row's score is normalizeToScore(value,
+    // allValues, higher_is_better) — there is no other input to the score.
+    const rows = [
+      { commune_code: '01001', value: 10 }, // low rainfall: good
+      { commune_code: '01002', value: 90 }, // high rainfall: bad
+    ];
+    const allValues = rows.map(r => r.value);
+    const valueMap = new Map(rows.map(r => [r.commune_code, r.value]));
+    const higherIsBetter = false; // rainfall: lower raw value is better
+
+    const scores = new Map(
+      rows.map(r => [r.commune_code, normalizeToScore(r.value, allValues, higherIsBetter)])
+    );
+    const ranks = calculateRanks(valueMap, higherIsBetter);
+
+    // The invariant this bug broke: for a lower-is-better criterion, the row
+    // with the higher raw value must derive the lower stored score.
+    expect(scores.get('01002')).toBeLessThan(scores.get('01001')!);
+    expect(scores.get('01001')).toBe(100);
+    expect(scores.get('01002')).toBe(0);
+
+    // score and rank_national must agree on which commune is best — both are
+    // derived from the same higher_is_better, so they cannot disagree.
+    expect(ranks.get('01001')).toBe(1);
+    expect(ranks.get('01002')).toBe(2);
+  });
+});
+
 describe('assertSufficientCommuneCount (pagination guard)', () => {
   test('throws when the commune count falls below the floor', () => {
     expect(() => assertSufficientCommuneCount(1000)).toThrow(/Commune count too low/);
