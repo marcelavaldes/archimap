@@ -87,7 +87,12 @@ ok('middleware admits Bearer token', isNext(await middleware(withBearer('/api/ad
 ok('verifyAdmin admits Bearer token', (await verifyAdmin(withBearer('/api/admin/dashboard', issued))) === null);
 
 console.log('\n-- tampering and expiry over the request path --');
-const tampered = issued.slice(0, -1) + (issued.at(-1) === 'A' ? 'B' : 'A');
+// Change the signature's FIRST character, never its last: the last base64url
+// character of a 32-byte HMAC carries 2 unused padding bits, so swapping a final
+// A/B/C/D for A (or A for B) decodes to the same signature and the "tampered"
+// token stays valid, failing this test about one run in 16 (issue #15).
+const dot = issued.lastIndexOf('.');
+const tampered = issued.slice(0, dot + 1) + (issued[dot + 1] === 'A' ? 'B' : 'A') + issued.slice(dot + 2);
 ok('tampered cookie -> 401 (middleware)', (await middleware(withCookie('/api/admin/dashboard', tampered))).status === 401);
 ok('tampered cookie -> 401 (verifyAdmin)', (await verifyAdmin(withCookie('/api/admin/dashboard', tampered)))?.status === 401);
 const expired = await mintToken(SECRET, Date.now() - (SESSION_TTL_SECONDS + 60) * 1000);

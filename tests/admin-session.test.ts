@@ -41,8 +41,9 @@ ok('matches node:crypto HMAC-SHA256 over the encoded payload', sig === nodeSig);
 
 console.log('\n-- forgery --');
 ok('wrong secret rejected', (await verifyToken(OTHER, token, NOW)) === null);
+// First character, not last: the last one carries unused padding bits (issue #15).
 ok('flipped signature rejected',
-   (await verifyToken(SECRET, `${encoded}.${sig.slice(0, -1)}${sig.at(-1) === 'A' ? 'B' : 'A'}`, NOW)) === null);
+   (await verifyToken(SECRET, `${encoded}.${sig[0] === 'A' ? 'B' : 'A'}${sig.slice(1)}`, NOW)) === null);
 
 // Re-sign a forged payload with the WRONG key: classic forgery attempt.
 const forgedPayload = Buffer.from(JSON.stringify({ iat: 1, exp: 9_999_999_999 })).toString('base64url');
