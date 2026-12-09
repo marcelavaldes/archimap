@@ -1,0 +1,121 @@
+/**
+ * A criterion's direction lives in src/lib/admin/directions.ts and is fixed once
+ * the criterion exists (decision of 2026-12-09; issues #5 and #19).
+ *
+ * - The table agrees with the seed migration, so a fresh database starts in
+ *   agreement with the code, and it covers exactly the criteria with a runner.
+ * - PUT /api/admin/criteria/[id] refuses a changed direction and accepts the
+ *   unchanged value the editor resubmits on every save.
+ * - directionMismatch stops an ingestion when the stored flag disagrees.
+ */
+import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { NextRequest } from 'next/server';
+import { CRITERION_DIRECTIONS, directionMismatch } from '@/lib/admin/directions';
+
+const MIGRATIONS = join(import.meta.dir, '..', 'supabase', 'migrations');
+
+describe('the direction table', () => {
+  test('agrees with the seed migration for every criterion', () => {
+    const seed = readFileSync(join(MIGRATIONS, '20260226000100_seed_criteria.sql'), 'utf8');
+    // Each seeded row: ('id', ... 'YYYY-MM-DD', <higher_is_better>, '#color', ...
+    const seeded = new Map<string, boolean>();
+    for (const m of seed.matchAll(/\(\s*'([A-Za-z]+)'[\s\S]*?'\d{4}-\d{2}-\d{2}',\s*(true|false),\s*'#/g)) {
+      seeded.set(m[1], m[2] === 'true');
+    }
+    expect(Object.fromEntries(seeded)).toEqual({ ...CRITERION_DIRECTIONS });
+  });
+
+  test('no later migration changes a direction without the table knowing', () => {
+    // If one ever must, this test is the reminder to update directions.ts with it.
+    const later = readdirSync(MIGRATIONS)
+      .filter((f) => f > '20260226000100_seed_criteria.sql' && f.endsWith('.sql'))
+      .filter((f) => /higher_is_better/.test(readFileSync(join(MIGRATIONS, f), 'utf8')));
+    expect(later).toEqual([]);
+  });
+
+  test('covers exactly the criteria that have a runner', async () => {
+    const { ingestionRunners } = await import('@/lib/admin/ingestion-runners');
+    expect(Object.keys(CRITERION_DIRECTIONS).sort()).toEqual(Object.keys(ingestionRunners).sort());
+  });
+});
+
+describe('directionMismatch', () => {
+  test('agreement and criteria without a runner pass', () => {
+    expect(directionMismatch('rainfall', false)).toBeNull();
+    expect(directionMismatch('myCsvCriterion', true)).toBeNull();
+  });
+
+  test('a flipped stored flag stops the ingestion, naming both values', () => {
+    expect(directionMismatch('rainfall', true)).toMatch(/is true for "rainfall" but the code says false/);
+  });
+});
+
+// ── PUT /api/admin/criteria/[id] ────────────────────────────────────────────
+let stored = { id: 'rainfall', higher_is_better: false };
+let updates: Record<string, unknown>[] = [];
+const client = {
+  from: () => {
+    let pending: Record<string, unknown> | null = null;
+    const q = {
+      select: () => q,
+      eq: () => q,
+      update: (data: Record<string, unknown>) => {
+        pending = data;
+        return q;
+      },
+      single: async () => {
+        if (pending) {
+          updates.push(pending);
+          return { data: { ...stored, ...pending }, error: null };
+        }
+        return { data: stored, error: null };
+      },
+    };
+    return q;
+  },
+};
+
+// Real authentication with a minted token: mocking the auth module would leak
+// into the auth tests that share this bun test process.
+process.env.ADMIN_SESSION_SECRET = 'd'.repeat(64);
+mock.module('@/lib/admin/supabase', () => ({ createAdminClient: () => client }));
+const { mintToken } = await import('@/lib/admin/session');
+const { PUT } = await import('@/app/api/admin/criteria/[id]/route');
+const token = await mintToken(process.env.ADMIN_SESSION_SECRET, Date.now());
+
+function put(body: unknown) {
+  const req = new NextRequest('http://localhost/api/admin/criteria/rainfall', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+  });
+  return PUT(req, { params: Promise.resolve({ id: 'rainfall' }) });
+}
+
+describe('PUT /api/admin/criteria/[id] and the direction', () => {
+  beforeEach(() => {
+    stored = { id: 'rainfall', higher_is_better: false };
+    updates = [];
+    delete process.env.ARCHIMAP_FIXTURE;
+  });
+
+  test('a changed direction is refused and nothing is written', async () => {
+    const res = await put({ name: 'Pluie', higher_is_better: true });
+    expect(res.status).toBe(409);
+    expect(updates).toHaveLength(0);
+  });
+
+  test('the unchanged direction the form resubmits is accepted, and not written', async () => {
+    const res = await put({ name: 'Pluie', higher_is_better: false });
+    expect(res.status).toBe(200);
+    expect(updates).toEqual([{ name: 'Pluie' }]);
+  });
+
+  test('a non-boolean direction is refused', async () => {
+    const res = await put({ higher_is_better: 'true' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/must be a boolean/);
+  });
+});
