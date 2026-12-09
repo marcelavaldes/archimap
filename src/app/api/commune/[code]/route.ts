@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import {
+  DEMO_REGION,
+  isFixtureMode,
+  loadFixture,
+  type FixtureCommunes,
+  type FixtureScores,
+} from '@/lib/fixture';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 
 interface RouteParams {
   params: Promise<{ code: string }>;
@@ -12,6 +19,10 @@ export async function GET(request: Request, { params }: RouteParams) {
 
   if (!code) {
     return NextResponse.json({ error: 'Commune code is required' }, { status: 400 });
+  }
+
+  if (isFixtureMode()) {
+    return fixtureCommune(request, code);
   }
 
   try {
@@ -84,9 +95,63 @@ export async function GET(request: Request, { params }: RouteParams) {
         nom: region.nom,
       } : null,
       criteria,
+    }, {
+      headers: { 'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400' },
     });
   } catch (error) {
     console.error('Error in commune API:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
+}
+
+/**
+ * The fixture stand-in for the query block above.
+ *
+ * Without this the detail panel opened on a 500: it still showed the name and
+ * population it already had from the GeoJSON feature, but the criteria radar —
+ * the substance of the panel — was silently empty, which reads as a rendering
+ * bug rather than a missing route.
+ *
+ * `rank` in scores.json is the national rank (the fixture builder scores each
+ * commune against all 34,746), so it maps to rankNational. There is no
+ * département-level rank in the fixture and none is invented here;
+ * rankDepartement stays undefined and the panel omits it.
+ */
+async function fixtureCommune(request: Request, code: string) {
+  const [communes, scores] = await Promise.all([
+    loadFixture<FixtureCommunes>(request, 'communes.json'),
+    loadFixture<FixtureScores>(request, 'scores.json'),
+  ]);
+
+  const commune = communes[code];
+  if (!commune) {
+    return NextResponse.json({ error: 'Commune not found' }, { status: 404 });
+  }
+
+  const criteria: Record<
+    string,
+    { value: number; score: number; rankNational?: number; rankDepartement?: number }
+  > = {};
+  for (const [criterionId, entry] of Object.entries(scores[code] ?? {})) {
+    criteria[criterionId] = {
+      value: entry.value,
+      score: entry.score,
+      rankNational: entry.rank,
+    };
+  }
+
+  const departementNom = DEMO_REGION.departementNames[commune.dept];
+
+  return NextResponse.json({
+    code,
+    nom: commune.nom,
+    population: commune.population,
+    departement: departementNom
+      ? { code: commune.dept, nom: departementNom }
+      : null,
+    region: DEMO_REGION.region,
+    criteria,
+  }, {
+    headers: { 'Cache-Control': 'no-store', 'X-Archimap-Fixture': '1' },
+  });
 }

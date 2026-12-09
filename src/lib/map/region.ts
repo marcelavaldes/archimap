@@ -23,6 +23,17 @@ export interface DemoRegion {
   center: [number, number];
   /** Initial zoom once commune data is showing. */
   zoom: number;
+  /**
+   * Département code -> display name.
+   *
+   * The detail panel names the département a commune sits in, and the fixture's
+   * communes.json carries only the code. Nothing else in the demo scope knows
+   * the name, so it lives here with the rest of the scope definition rather
+   * than being hardcoded at the one call site that needs it.
+   */
+  departementNames: Record<string, string>;
+  /** The administrative region these départements sit in. */
+  region: { code: string; nom: string };
 }
 
 /**
@@ -38,4 +49,6 @@ export const DEMO_REGION: DemoRegion = {
   label: 'Loire (42)',
   center: [4.15, 45.72],
   zoom: 8.6,
+  departementNames: { '42': 'Loire' },
+  region: { code: '84', nom: 'Auvergne-Rhône-Alpes' },
 };

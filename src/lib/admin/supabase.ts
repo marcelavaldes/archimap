@@ -1,18 +1,10 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createDbClient, type DbClient } from '@/lib/db/rest';
 
 /**
- * Create a Supabase client with the service role key for admin write operations.
- * This bypasses RLS policies — use only in authenticated admin routes.
+ * Database client with write access, for authenticated admin routes and the
+ * ingestion runners only. It acts as `service_role`, which bypasses RLS.
+ * See src/lib/db/rest.ts for how the backend is chosen.
  */
-export function createAdminClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !key) {
-    throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
-  }
-
-  return createClient(url, key, {
-    auth: { persistSession: false },
-  });
+export function createAdminClient(): DbClient {
+  return createDbClient('service');
 }

@@ -1,0 +1,45 @@
+# Build artefacts and dependencies — reinstalled/rebuilt inside the image.
+node_modules
+.next
+out
+build
+
+# VCS and agent scratch. .claude/worktrees are full checkouts of this repo
+# nested inside it; without this the build context includes the repo N+1 times.
+.git
+.gitignore
+.claude
+.taskets
+_bmad
+.nowwhat
+.sdl-mcp
+
+# Local environment. No credentials ever enter the image; the demo's env comes
+# from the container runtime. .env.example is documentation, not config.
+.env
+.env.*
+!.env.example
+
+# Test output and local captures.
+.screenshots
+screenshots
+fixtures-raw
+coverage
+
+# Editor / OS noise.
+.vscode
+.idea
+.DS_Store
+*.log
+
+# Deployment config for platforms that are not serving this image, and the
+# database tooling, which runs from an operator shell rather than in the app.
+vercel.json
+Dockerfile
+.dockerignore
+db
+compose.yaml
+
+# NOTE: public/fixtures/ is deliberately NOT ignored. It is committed, ~2.5 MB,
+# and it is the entire data layer of the demo — excluding it produces an image
+# that boots, serves /map, and renders a permanently empty choropleth.

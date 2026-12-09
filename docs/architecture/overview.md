@@ -2,6 +2,12 @@
 
 ## System Architecture
 
+> **Two deployments.** The diagram shows the Vercel + Supabase deployment. The same app also
+> runs self-hosted on PostgreSQL + PostGIS with a PostgREST container (`compose.yaml`, see
+> [SELF_HOSTING.md](../development/SELF_HOSTING.md)). In both, the app reaches the database only
+> through PostgREST (`src/lib/db/rest.ts`), and every API route runs on the Node runtime;
+> only the admin middleware runs on the Edge runtime.
+
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                         Client (Browser)                            │
@@ -44,7 +50,7 @@ model and `src/lib/admin/session.ts` for the session token format.
 ### Frontend
 | Technology | Version | Rationale |
 |------------|---------|-----------|
-| Next.js | 16 | App Router, React Server Components, Edge runtime |
+| Next.js | 16 | App Router, React Server Components; Edge runtime for the admin middleware only |
 | React | 19 | Concurrent features, Suspense |
 | TypeScript | 5.x | Type safety, better DX |
 | Tailwind CSS | 4 | Utility-first, dark mode support |
@@ -53,9 +59,9 @@ model and `src/lib/admin/session.ts` for the session token format.
 ### Backend
 | Technology | Rationale |
 |------------|-----------|
-| Supabase | PostgreSQL + PostGIS + PostgREST, RLS-gated. Supabase Auth and Storage are not used — admin auth is a custom signed cookie (see below) |
+| Supabase, or self-hosted PostgreSQL + PostgREST | PostgreSQL + PostGIS + PostgREST, RLS-gated. Only the PostgREST layer is used, through `src/lib/db/rest.ts`; Supabase Auth and Storage are not used — admin auth is a custom signed cookie (see below) |
 | PostGIS | R-tree spatial indexing for geographic queries |
-| Vercel Edge | Low latency, global distribution, serverless |
+| Vercel, or a self-hosted container | Vercel: global distribution, serverless. Self-hosted: one Docker image (`Dockerfile`), the same build for database and fixture modes |
 
 ### Authentication
 | Technology | Rationale |

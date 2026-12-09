@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isFixtureMode, loadFixture, type FixtureScores } from '@/lib/fixture';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 
 type AdminLevel = 'regions' | 'departements' | 'communes';
 

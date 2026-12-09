@@ -1,5 +1,11 @@
 # Deploying the demo
 
+> **Database-backed, self-hosted:** the app also runs on real data from a self-hosted
+> PostgreSQL + PostgREST, without Supabase or Vercel (`compose.yaml`).
+> See [SELF_HOSTING.md](./SELF_HOSTING.md). This page describes the credential-free
+> **fixture** demo, which still works (`ARCHIMAP_FIXTURE=1`, now a runtime setting of the
+> same image).
+
 The public demo runs in **fixture mode**: it serves committed static files and never
 contacts Supabase. That is deliberate, and it is what makes it deployable today.
 
