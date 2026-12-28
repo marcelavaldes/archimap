@@ -107,7 +107,7 @@ remedy applies there.
 | hospitalAccess | **fails**: its INSEE BPE source returns no facilities, so the runner writes 0 rows. `db/ingest.ts` reports that as a failure. |
 | temperature, rainfall | 34,746: mainland France and Corsica (repaired on 2026-12-28, see below) |
 | sunshine | 34,928 (repaired on 2026-12-28, see below) |
-| hotDays | 34,876 (added on 2026-12-28; takes about 3 minutes) |
+| hotDays | 34,835 (added on 2026-12-28; takes about 3 minutes). None in Réunion and Mayotte, where June to August is winter |
 | stationDistance | 34,386: mainland France (added on 2026-12-28) |
 
 On 2026-12-08 the three climate criteria failed, because Météo-France had moved its files.

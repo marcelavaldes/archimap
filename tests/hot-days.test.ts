@@ -34,4 +34,9 @@ describe('hotDaysAt', () => {
     expect(hotDaysAt(place(400), [station({ lat: 46.2 })])).toBeNull();
     expect(hotDaysAt(place(400), [station({ lon: 5.2 })])).toBeNull();
   });
+
+  test('south of the equator there is no value: June to August is winter there', () => {
+    const reunion = { lat: -21.1, lon: 55.5 };
+    expect(hotDaysAt({ ...reunion, altitude: 50 }, [station({ ...reunion, days25: 60, days30: 0, days35: 0 })])).toBeNull();
+  });
 });

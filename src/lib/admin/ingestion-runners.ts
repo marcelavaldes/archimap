@@ -670,12 +670,15 @@ function daysAtLeast(threshold: number, s: SummerStation): number {
  * that reached 34 °C at the station. Then the nearest weigh most (inverse square
  * of the distance).
  *
- * Null when no station is close enough.
+ * Null when no station is close enough, and south of the equator: the counts are
+ * for June to August, which is winter in Réunion and Mayotte. Their stations read
+ * almost no hot day then and would put them among the coolest places in France.
  */
 export function hotDaysAt(
   place: { lat: number; lon: number; altitude: number },
   stations: SummerStation[]
 ): number | null {
+  if (place.lat < 0) return null;
   const near = stations
     // One degree of latitude is 111 km: a cheap way to skip most of the country.
     .filter((s) => Math.abs(s.lat - place.lat) * 111 <= HOT_DAYS_MAX_KM)
@@ -882,7 +885,7 @@ async function ingestHotDays(log: LogFn): Promise<IngestionResult> {
     const days = hotDaysAt({ lat, lon, altitude }, stations);
     if (days !== null) values.set(code, days);
   }
-  log(`  ${values.size} communes estimated, ${townHalls.length - values.size} without a station within ${HOT_DAYS_MAX_KM} km or an altitude`);
+  log(`  ${values.size} communes estimated, ${townHalls.length - values.size} south of the equator, or without a station within ${HOT_DAYS_MAX_KM} km or an altitude`);
 
   log('Step 4: Calculating scores and ranks...');
   const records = buildRecords(values, CRITERION_ID, source, HIGHER_IS_BETTER, log);
