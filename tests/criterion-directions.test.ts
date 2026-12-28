@@ -16,9 +16,15 @@ import { CRITERION_DIRECTIONS, directionMismatch } from '@/lib/admin/directions'
 
 const MIGRATIONS = join(import.meta.dir, '..', 'supabase', 'migrations');
 
+/** Migrations that insert criteria. They set a direction, they do not change one. */
+const CREATE_CRITERIA = [
+  '20260226000100_seed_criteria.sql',
+  '20261228170000_add_station_distance_and_hot_days.sql',
+];
+
 describe('the direction table', () => {
-  test('agrees with the seed migration for every criterion', () => {
-    const seed = readFileSync(join(MIGRATIONS, '20260226000100_seed_criteria.sql'), 'utf8');
+  test('agrees with the migrations that create criteria, for every criterion', () => {
+    const seed = CREATE_CRITERIA.map((f) => readFileSync(join(MIGRATIONS, f), 'utf8')).join('\n');
     // Each seeded row: ('id', ... 'YYYY-MM-DD', <higher_is_better>, '#color', ...
     const seeded = new Map<string, boolean>();
     for (const m of seed.matchAll(/\(\s*'([A-Za-z]+)'[\s\S]*?'\d{4}-\d{2}-\d{2}',\s*(true|false),\s*'#/g)) {
@@ -35,7 +41,7 @@ describe('the direction table', () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f > '20260226000100_seed_criteria.sql' && f.endsWith('.sql'))
       .filter((f) => /higher_is_better/.test(readFileSync(join(MIGRATIONS, f), 'utf8')))
-      .filter((f) => !KNOWN_DIRECTION_MIGRATIONS.includes(f));
+      .filter((f) => !KNOWN_DIRECTION_MIGRATIONS.includes(f) && !CREATE_CRITERIA.includes(f));
     expect(later).toEqual([]);
   });
 

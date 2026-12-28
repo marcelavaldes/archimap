@@ -1,5 +1,5 @@
 /**
- * Ingestion runner functions for all 12 criteria.
+ * Ingestion runner functions, one per criterion that has a public source.
  * Each runner fetches data from a public API/dataset, calculates scores, and upserts to DB.
  */
 
@@ -100,28 +100,29 @@ interface CommunePoint {
   lon: number;
 }
 
-/** Fetch commune centroids from geo.api.gouv.fr */
-async function getCommuneCentroids(log: LogFn): Promise<CommunePoint[]> {
-  log('  Fetching commune centroids from geo.api.gouv.fr...');
+/**
+ * One point per commune, from geo.api.gouv.fr: its geometric centre, or its town
+ * hall. The town hall is where people live, which is what a distance to a service
+ * should start from; in a large rural commune the centre can be a forest.
+ */
+async function getCommunePoints(log: LogFn, at: 'centre' | 'mairie'): Promise<CommunePoint[]> {
+  log(`  Fetching commune positions (${at}) from geo.api.gouv.fr...`);
   const res = await fetchWithRetry(
-    'https://geo.api.gouv.fr/communes?fields=code,centre&format=json'
+    'https://geo.api.gouv.fr/communes?fields=code,centre,mairie&format=json'
   );
   const communes = await res.json();
   const points: CommunePoint[] = [];
 
   for (const c of communes) {
-    if (c.centre?.coordinates) {
-      points.push({
-        code: c.code,
-        lon: c.centre.coordinates[0],
-        lat: c.centre.coordinates[1],
-      });
-    }
+    const coordinates = c[at]?.coordinates ?? c.centre?.coordinates;
+    if (coordinates) points.push({ code: c.code, lon: coordinates[0], lat: coordinates[1] });
   }
 
-  log(`  Got centroids for ${points.length} communes`);
+  log(`  Got positions for ${points.length} communes`);
   return points;
 }
+
+const getCommuneCentroids = (log: LogFn) => getCommunePoints(log, 'centre');
 
 /** Haversine distance in km */
 function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -147,6 +148,8 @@ interface SourcePoint {
 /** What a nearest-source mapping actually resolved to. */
 interface NearestMapping {
   values: Map<string, number>;
+  /** How far each mapped commune is from the source it took its value from. */
+  distancesKm: Map<string, number>;
   /**
    * How many distinct source points actually supplied a value. This — not the
    * number of communes written — is the criterion's real spatial resolution.
@@ -188,12 +191,12 @@ function mapToNearestSource(
   maxDistanceKm: number
 ): NearestMapping {
   const values = new Map<string, number>();
+  const distancesKm = new Map<string, number>();
   const used = new Set<string>();
-  const distances: number[] = [];
   let unmapped = 0;
 
   if (sources.length === 0) {
-    return { values, distinctSources: 0, unmapped: communes.length, medianDistanceKm: 0, p95DistanceKm: 0 };
+    return { values, distancesKm, distinctSources: 0, unmapped: communes.length, medianDistanceKm: 0, p95DistanceKm: 0 };
   }
 
   // Aim for ~2 sources per bucket over the ~300 deg² that France spans, so the
@@ -256,16 +259,17 @@ function mapToNearestSource(
     }
 
     values.set(commune.code, best.value);
+    distancesKm.set(commune.code, bestDist);
     used.add(best.id);
-    distances.push(bestDist);
   }
 
-  distances.sort((a, b) => a - b);
+  const distances = [...distancesKm.values()].sort((a, b) => a - b);
   const quantile = (q: number) =>
     distances.length ? distances[Math.min(distances.length - 1, Math.floor(distances.length * q))] : 0;
 
   return {
     values,
+    distancesKm,
     distinctSources: used.size,
     unmapped,
     medianDistanceKm: Math.round(quantile(0.5) * 10) / 10,
@@ -422,6 +426,26 @@ async function listBucketKeys(prefix: string): Promise<string[]> {
     marker = pageKeys[pageKeys.length - 1];
   }
 
+  return keys;
+}
+
+/**
+ * The monthly station records, one file per département and period: `latest` is
+ * the last two years, `previous` goes back to 1950.
+ *
+ * MENS is the main network, MENS_COMP the complementary stations. Both are read:
+ * the département list is whatever the bucket holds, which is also how Corsica
+ * gets picked up — it files as `20`, not `2A`/`2B`.
+ */
+async function listMonthlyStationArchives(periods: ('latest' | 'previous')[]): Promise<string[]> {
+  const name = new RegExp(`/MENSQ(-COMP)?_[^/]+_(${periods.join('|')})-[\\d-]+\\.csv\\.gz$`);
+  const keys = [
+    ...(await listBucketKeys('data/synchro_ftp/BASE/MENS/')),
+    ...(await listBucketKeys('data/synchro_ftp/BASE/MENS_COMP/')),
+  ].filter((k) => name.test(k));
+  if (keys.length === 0) {
+    throw new Error(`No MENSQ_*_${periods[0]}-*.csv.gz found — the Météo France archive layout has changed`);
+  }
   return keys;
 }
 
@@ -606,6 +630,270 @@ async function ingestTemperature(log: LogFn): Promise<IngestionResult> {
   return { inserted: result.inserted, errors: result.errors, communes: mapping.values.size };
 }
 
+// --- Hot days ---
+
+const HOT_DAYS_SUMMERS = 5;
+const SUMMER_MONTHS = ['06', '07', '08'];
+/** Stations averaged for one commune, and how far away one may be. */
+const HOT_DAYS_STATIONS = 5;
+const HOT_DAYS_MAX_KM = 60;
+/** How much cooler a summer afternoon gets per 1,000 m of altitude. */
+const LAPSE_C_PER_KM = 8;
+
+/** A station's summers: days per summer whose maximum reached 25, 30 and 35 °C. */
+export interface SummerStation {
+  lat: number;
+  lon: number;
+  altitude: number;
+  days25: number;
+  days30: number;
+  days35: number;
+}
+
+/**
+ * Days per summer at `threshold` °C or more, read between the three counts a
+ * station publishes, and extended in a straight line past them.
+ */
+function daysAtLeast(threshold: number, s: SummerStation): number {
+  const { days25, days30, days35 } = s;
+  const days = threshold <= 30
+    ? days30 + ((30 - threshold) / 5) * (days25 - days30)
+    : days30 - ((threshold - 30) / 5) * (days30 - days35);
+  return Math.min(92, Math.max(0, days));
+}
+
+/**
+ * Days per summer at 30 °C or more at one place, from the stations around it.
+ *
+ * Each station is moved to the altitude of the place first: 30 °C in a valley is
+ * 26 °C on the plateau 500 m above, so there the days that count are the ones
+ * that reached 34 °C at the station. Then the nearest weigh most (inverse square
+ * of the distance).
+ *
+ * Null when no station is close enough.
+ */
+export function hotDaysAt(
+  place: { lat: number; lon: number; altitude: number },
+  stations: SummerStation[]
+): number | null {
+  const near = stations
+    // One degree of latitude is 111 km: a cheap way to skip most of the country.
+    .filter((s) => Math.abs(s.lat - place.lat) * 111 <= HOT_DAYS_MAX_KM)
+    .map((station) => ({ station, km: haversine(place.lat, place.lon, station.lat, station.lon) }))
+    .filter(({ km }) => km <= HOT_DAYS_MAX_KM)
+    .sort((a, b) => a.km - b.km)
+    .slice(0, HOT_DAYS_STATIONS);
+  if (near.length === 0) return null;
+
+  let days = 0;
+  let weights = 0;
+  for (const { station, km } of near) {
+    const weight = 1 / Math.max(km, 1) ** 2;
+    const warmerBy = ((station.altitude - place.altitude) / 1000) * LAPSE_C_PER_KM;
+    days += weight * daysAtLeast(30 - warmerBy, station);
+    weights += weight;
+  }
+  return Math.round((days / weights) * 10) / 10;
+}
+
+/** One request to IGN's elevation service. Null when it finds the batch too spread out. */
+async function fetchElevations(points: CommunePoint[]): Promise<number[] | null> {
+  const body = JSON.stringify({
+    lon: points.map((p) => p.lon).join('|'),
+    lat: points.map((p) => p.lat).join('|'),
+    resource: 'ign_rge_alti_wld',
+    delimiter: '|',
+    indent: 'false',
+    measures: 'false',
+    zonly: 'true',
+  });
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch('https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (res.ok) {
+      const { elevations } = (await res.json()) as { elevations?: number[] };
+      if (elevations?.length !== points.length) {
+        throw new Error(`IGN elevation service: ${elevations?.length} answers for ${points.length} points`);
+      }
+      return elevations;
+    }
+    const reason = await res.text();
+    if (reason.includes('TOO_MUCH_TILES') && points.length > 1) return null;
+    if (attempt === 3) throw new Error(`IGN elevation service: HTTP ${res.status} ${reason.slice(0, 200)}`);
+    await sleep(attempt * 2000);
+  }
+}
+
+/**
+ * Altitude in metres of each commune, from IGN's elevation service.
+ *
+ * Asked one département at a time: the service refuses a batch whose points are
+ * spread over too many map tiles. One it still refuses is asked again in halves.
+ */
+async function getAltitudes(points: CommunePoint[], log: LogFn): Promise<Map<string, number>> {
+  const byDepartement = new Map<string, CommunePoint[]>();
+  for (const point of points) {
+    const code = point.code.slice(0, point.code.startsWith('97') ? 3 : 2);
+    byDepartement.set(code, [...(byDepartement.get(code) ?? []), point]);
+  }
+
+  const altitudes = new Map<string, number>();
+  const queue = [...byDepartement.values()];
+  for (let batch = queue.pop(); batch; batch = queue.pop()) {
+    const elevations = await fetchElevations(batch);
+    if (!elevations) {
+      const half = Math.ceil(batch.length / 2);
+      queue.push(batch.slice(0, half), batch.slice(half));
+      continue;
+    }
+    // -99999 stands for "no data".
+    for (const [k, z] of elevations.entries()) if (z > -1000) altitudes.set(batch[k].code, z);
+  }
+  log(`  Got altitudes for ${altitudes.size} communes`);
+  return altitudes;
+}
+
+/** Every station with five complete summers of maximum temperatures. */
+async function loadSummerStations(log: LogFn): Promise<{ stations: SummerStation[]; years: number[] }> {
+  const keys = await listMonthlyStationArchives(['latest', 'previous']);
+  log(`  ${keys.length} département archives to read`);
+
+  type Summer = { months: number; d25: number; d30: number; d35: number };
+  const posts = new Map<string, { lat: number; lon: number; altitude: number; summers: Map<number, Summer> }>();
+  // The windows of the archives reach back to 1950. Only recent years matter.
+  const oldest = new Date().getUTCFullYear() - HOT_DAYS_SUMMERS;
+  let failed = 0;
+
+  for (let i = 0; i < keys.length; i += 8) {
+    await Promise.all(
+      keys.slice(i, i + 8).map(async (key) => {
+        let text: string;
+        try {
+          text = await downloadGzipped(`${METEOFRANCE_BUCKET}/${key}`);
+        } catch {
+          failed++;
+          return;
+        }
+        const lines = text.split('\n');
+        const header = lines[0].trim().split(';');
+        const at = (name: string) => header.indexOf(name);
+        const col = {
+          post: at('NUM_POSTE'), lat: at('LAT'), lon: at('LON'), alt: at('ALTI'), month: at('AAAAMM'),
+          days: at('NBTX'), d25: at('NBJTX25'), d30: at('NBJTX30'), d35: at('NBJTX35'),
+        };
+        // Rain gauges have no temperature columns: nothing to take from them.
+        if (Object.values(col).some((c) => c < 0)) return;
+
+        for (const line of lines.slice(1)) {
+          const month = line.split(';', col.month + 1)[col.month];
+          if (!month || Number(month.slice(0, 4)) < oldest || !SUMMER_MONTHS.includes(month.slice(4, 6))) continue;
+          const c = line.split(';');
+          const [lat, lon, altitude, days, d25, d30, d35] =
+            [col.lat, col.lon, col.alt, col.days, col.d25, col.d30, col.d35].map((k) => parseFloat(c[k]));
+          // A month with days missing would look cooler than it was.
+          if (!(days >= 28) || ![lat, lon, altitude, d25, d30, d35].every(Number.isFinite)) continue;
+
+          let post = posts.get(c[col.post]);
+          if (!post) posts.set(c[col.post], (post = { lat, lon, altitude, summers: new Map() }));
+          const year = Number(month.slice(0, 4));
+          const summer = post.summers.get(year) ?? { months: 0, d25: 0, d30: 0, d35: 0 };
+          summer.months++;
+          summer.d25 += d25;
+          summer.d30 += d30;
+          summer.d35 += d35;
+          post.summers.set(year, summer);
+        }
+      })
+    );
+  }
+  if (failed > keys.length / 10) {
+    throw new Error(`${failed} of ${keys.length} MENSQ archives failed to download — the Météo France source has probably moved`);
+  }
+  if (failed > 0) log(`  ${failed} of ${keys.length} archives could not be read`);
+
+  // The latest five summers that most stations have in full. In spring that is
+  // last year and the four before; the summer in progress waits its turn.
+  const completeIn = new Map<number, number>();
+  for (const { summers } of posts.values()) {
+    for (const [year, s] of summers) {
+      if (s.months === SUMMER_MONTHS.length) completeIn.set(year, (completeIn.get(year) ?? 0) + 1);
+    }
+  }
+  const years = [...completeIn.keys()]
+    .filter((year) => completeIn.get(year)! >= 1000)
+    .sort((a, b) => b - a)
+    .slice(0, HOT_DAYS_SUMMERS);
+  if (years.length < HOT_DAYS_SUMMERS) {
+    throw new Error(`Only ${years.length} complete summers in the MENSQ archives, ${HOT_DAYS_SUMMERS} needed`);
+  }
+
+  const stations: SummerStation[] = [];
+  for (const { lat, lon, altitude, summers } of posts.values()) {
+    const kept = years.map((year) => summers.get(year)).filter((s) => s?.months === SUMMER_MONTHS.length);
+    if (kept.length < years.length) continue;
+    const mean = (pick: (s: Summer) => number) => kept.reduce((sum, s) => sum + pick(s!), 0) / kept.length;
+    stations.push({ lat, lon, altitude, days25: mean((s) => s.d25), days30: mean((s) => s.d30), days35: mean((s) => s.d35) });
+  }
+  log(`  ${stations.length} stations with complete summers from ${years[years.length - 1]} to ${years[0]}`);
+  return { stations, years };
+}
+
+/**
+ * Days at 30 °C or more per summer, averaged over the last five summers, at the
+ * town hall.
+ *
+ * WHY STATIONS AND NOT THE SAFRAN GRID the other two climate criteria use. The
+ * grid smooths afternoons: against 1,814 stations with complete summers in 2025
+ * and 2026 it missed 11.7 days a summer on average, nearly always too few, and
+ * in hilly country the figure depended on which 8 km cell a commune fell in
+ * (Saint-Étienne: 17 days or 26).
+ *
+ * HOW GOOD THIS IS, checked 2026-12-28 by predicting each of 1,893 stations from
+ * its neighbours with hotDaysAt(), over 2022-2026: 3.8 days off on average, 9 in
+ * 10 within 8.2, no bias, and nearly the same order as the thermometers give
+ * (rank correlation 0.95). Without the altitude correction the error doubles.
+ *
+ * What it does not see: stations stand on grass away from buildings, so the
+ * centre of a large city is hotter than this says.
+ */
+async function ingestHotDays(log: LogFn): Promise<IngestionResult> {
+  const CRITERION_ID = 'hotDays';
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
+
+  log('Step 1: Fetching commune codes...');
+  const validCodes = await getCommuneCodes();
+  log(`  ${validCodes.size} communes in database`);
+
+  log('Step 2: Reading the summers of every weather station...');
+  const { stations, years } = await loadSummerStations(log);
+  const source =
+    `Météo France — ${stations.length} stations, altitude corrigée (étés ${years[years.length - 1]}-${years[0]})`;
+
+  log('Step 3: Estimating hot days at each town hall...');
+  const townHalls = (await getCommunePoints(log, 'mairie')).filter((p) => validCodes.has(p.code));
+  const altitudes = await getAltitudes(townHalls, log);
+  const values = new Map<string, number>();
+  for (const { code, lat, lon } of townHalls) {
+    const altitude = altitudes.get(code);
+    if (altitude === undefined) continue;
+    const days = hotDaysAt({ lat, lon, altitude }, stations);
+    if (days !== null) values.set(code, days);
+  }
+  log(`  ${values.size} communes estimated, ${townHalls.length - values.size} without a station within ${HOT_DAYS_MAX_KM} km or an altitude`);
+
+  log('Step 4: Calculating scores and ranks...');
+  const records = buildRecords(values, CRITERION_ID, source, HIGHER_IS_BETTER, log);
+
+  log('Step 5: Upserting to database...');
+  const result = await upsertCriterionValues(records);
+  log(`  Inserted: ${result.inserted}, Errors: ${result.errors}`);
+
+  return { inserted: result.inserted, errors: result.errors, communes: values.size };
+}
+
 // --- Rainfall ---
 
 async function ingestRainfall(log: LogFn): Promise<IngestionResult> {
@@ -692,18 +980,7 @@ async function ingestSunshine(log: LogFn): Promise<IngestionResult> {
   log(`  ${validCodes.size} communes in database`);
 
   log('Step 2: Locating the current MENSQ monthly archives...');
-  // MENS is the main network, MENS_COMP the complementary stations. Both are
-  // read: the département list is whatever the bucket holds, which is also how
-  // Corsica gets picked up — it files as `20`, not the `2A`/`2B` the old
-  // hardcoded list asked for and never received.
-  const keys = [
-    ...(await listBucketKeys('data/synchro_ftp/BASE/MENS/')),
-    ...(await listBucketKeys('data/synchro_ftp/BASE/MENS_COMP/')),
-  ].filter((k) => /\/MENSQ(-COMP)?_[^/]+_latest-[\d-]+\.csv\.gz$/.test(k));
-
-  if (keys.length === 0) {
-    throw new Error('No MENSQ_*_latest-*.csv.gz found — the Météo France archive layout has changed');
-  }
+  const keys = await listMonthlyStationArchives(['latest']);
   log(`  ${keys.length} département archives to read`);
 
   interface StationYear {
@@ -1631,6 +1908,75 @@ async function ingestPublicTransport(log: LogFn): Promise<IngestionResult> {
 //  EXISTING RUNNERS (Cultural Venues, Local Tax, Internet Speed, Property Price)
 // ═══════════════════════════════════════════════════════════════
 
+// --- Station distance ---
+
+/**
+ * "Gares de voyageurs du réseau ferré national", SNCF Gares & Connexions, ODbL.
+ * https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1
+ * A stable data.gouv.fr link to the GeoJSON, whatever the file is called today.
+ */
+const STATIONS_URL =
+  'https://www.data.gouv.fr/api/1/datasets/r/061c58dc-b2e5-4bd5-94b9-e44a60f96567';
+
+/**
+ * Past this a commune gets no value. No mainland commune is that far from a
+ * station; what it leaves out is Corsica and overseas, whose railways are not in
+ * the list, and which would otherwise be given a distance across the sea.
+ */
+const STATION_MAX_KM = 100;
+
+/**
+ * Distance from the town hall to the nearest railway station, in km, as the crow
+ * flies.
+ *
+ * Stations and not every stop, on purpose. In the national list of stops
+ * (Point d'Accès National, 200,000 positions) 99 % of communes are within 12 km
+ * of one, so it would tell no two places apart. For stations it is 66 %.
+ *
+ * It says nothing of how often trains call.
+ */
+async function ingestStationDistance(log: LogFn): Promise<IngestionResult> {
+  const CRITERION_ID = 'stationDistance';
+  const SOURCE = 'SNCF Gares & Connexions — gares de voyageurs';
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
+
+  log('Step 1: Fetching commune codes...');
+  const validCodes = await getCommuneCodes();
+  log(`  ${validCodes.size} communes in database`);
+
+  log('Step 2: Downloading the list of stations...');
+  const geojson: GeoJSON.FeatureCollection = await (await fetchWithRetry(STATIONS_URL)).json();
+  const stations: SourcePoint[] = [];
+  for (const [i, feature] of (geojson.features ?? []).entries()) {
+    if (feature.geometry?.type !== 'Point') continue;
+    const [lon, lat] = feature.geometry.coordinates;
+    stations.push({ id: String(i), lat, lon, value: 0 });
+  }
+  log(`  ${stations.length} stations`);
+  // About 2,800 today. A much shorter list means the file changed, and would
+  // quietly move every commune away from its station.
+  if (stations.length < 2000) {
+    throw new Error(`Only ${stations.length} stations in the SNCF list, more than 2,000 expected`);
+  }
+
+  log('Step 3: Measuring from each town hall to the nearest station...');
+  const townHalls = await getCommunePoints(log, 'mairie');
+  const mapping = mapToNearestSource(townHalls, stations, validCodes, STATION_MAX_KM);
+  logResolution(log, mapping);
+  const distances = new Map(
+    [...mapping.distancesKm].map(([code, km]) => [code, Math.round(km * 10) / 10])
+  );
+
+  log('Step 4: Calculating scores and ranks...');
+  const records = buildRecords(distances, CRITERION_ID, SOURCE, HIGHER_IS_BETTER, log);
+
+  log('Step 5: Upserting to database...');
+  const result = await upsertCriterionValues(records);
+  log(`  Inserted: ${result.inserted}, Errors: ${result.errors}`);
+
+  return { inserted: result.inserted, errors: result.errors, communes: distances.size };
+}
+
 // --- Cultural Venues ---
 
 /**
@@ -2345,6 +2691,7 @@ export const ingestionRunners: Record<string, (log: LogFn) => Promise<IngestionR
   sunshine: ingestSunshine,
   temperature: ingestTemperature,
   rainfall: ingestRainfall,
+  hotDays: ingestHotDays,
   // Economic
   propertyPrice: ingestPropertyPrice,
   localTax: ingestLocalTax,
@@ -2354,6 +2701,7 @@ export const ingestionRunners: Record<string, (log: LogFn) => Promise<IngestionR
   internetSpeed: ingestInternetSpeed,
   hospitalAccess: ingestHospitalAccess,
   publicTransport: ingestPublicTransport,
+  stationDistance: ingestStationDistance,
   culturalVenues: ingestCulturalVenues,
   // Safety
   crimeRate: ingestCrimeRate,

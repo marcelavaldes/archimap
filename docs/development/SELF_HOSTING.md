@@ -107,11 +107,15 @@ remedy applies there.
 | hospitalAccess | **fails**: its INSEE BPE source returns no facilities, so the runner writes 0 rows. `db/ingest.ts` reports that as a failure. |
 | temperature, rainfall | 34,746: mainland France and Corsica (repaired on 2026-12-28, see below) |
 | sunshine | 34,928 (repaired on 2026-12-28, see below) |
+| hotDays | 34,876 (added on 2026-12-28; takes about 3 minutes) |
+| stationDistance | 34,386: mainland France (added on 2026-12-28) |
 
 On 2026-12-08 the three climate criteria failed, because Météo-France had moved its files.
 The runners read the new address since 2026-12-28. The counts above come from
 `scripts/fixture/capture-real.ts`, which runs the same runners without a database; for
 the Loire, all three gave exactly the values captured in September.
+
+`hotDays` and `stationDistance` are created disabled. Ingest them, then enable them.
 
 A criterion without data still appears in the sidebar and renders no colour. Hide it until
 its runner works:
