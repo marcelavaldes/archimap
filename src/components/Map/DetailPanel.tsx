@@ -22,6 +22,9 @@ interface CommuneData {
   }>;
 }
 
+/** Width in pixels on anything wider than a phone (max-w-md). */
+export const DETAIL_PANEL_WIDTH = 448;
+
 interface DetailPanelProps {
   feature: GeoFeatureProperties | null;
   onClose: () => void;
@@ -110,6 +113,9 @@ export function DetailPanel({
   };
 
   // Build radar scores from fetched data
+  // Opened from a link, the commune comes as a code only.
+  const name = feature.nom || activeCommuneData?.nom || (loading ? 'Chargement…' : 'Commune introuvable');
+
   const radarScores = activeCommuneData ? buildRadarScores(activeCommuneData.criteria, criteria ?? undefined) : [];
 
   const weighted = activeCommuneData && weights
@@ -139,7 +145,7 @@ export function DetailPanel({
         {/* Header */}
         <div className="sticky top-0 bg-background border-b border-border px-6 py-4 flex items-start justify-between">
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-semibold truncate">{feature.nom}</h2>
+            <h2 className="text-xl font-semibold truncate">{name}</h2>
             <p className="text-sm text-muted-foreground mt-1">
               {levelLabels[feature.level] || feature.level}
               {activeCommuneData?.departement && ` • ${activeCommuneData.departement.nom}`}

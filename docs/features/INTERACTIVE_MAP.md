@@ -11,7 +11,12 @@ In weighted mode both also give the commune's weighted score. There the panel is
 `modal={false}`: no backdrop, so the map stays usable beside it and another commune can be picked
 directly. Regions on `/map` react to neither pointing nor clicking.
 
-`FranceMap`, used by the region and département pages, has the hierarchical navigation described
+The open commune is part of the address: `/map/commune/<INSEE code>`, with the weighting in the
+query string. That link opens the same map, the commune outlined and its profile beside it. It works
+for any commune in France, including those the map does not colour. The criterion picked in the
+single-criterion mode is not in the address.
+
+`FranceMap`, now used only by the region and département pages, has the hierarchical navigation described
 below.
 
 ## Components
