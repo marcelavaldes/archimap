@@ -523,31 +523,36 @@ async function loadSafranAnnual(log: LogFn): Promise<SafranAnnual> {
     const header = lines[0].trim().split(';');
     const iX = header.indexOf('LAMBX');
     const iY = header.indexOf('LAMBY');
+    const iDate = header.indexOf('DATE');
     const iTemp = header.indexOf('T');
     const iRain = header.indexOf('PRETOTM');
-    if (iX < 0 || iY < 0 || iTemp < 0 || iRain < 0) {
+    if (iX < 0 || iY < 0 || iDate < 0 || iTemp < 0 || iRain < 0) {
       throw new Error(`Unexpected SIM2 monthly columns in ${key}: ${header.slice(0, 8).join(';')}`);
     }
 
-    // One line per cell and month.
-    const months = new Map<string, { temp: number; rain: number; count: number }>();
+    // One line per cell and month. The dates are read, not assumed: a repeated
+    // month or a row of another year must not pass for the missing one.
+    const byCell = new Map<string, { temp: number; rain: number; months: Set<string> }>();
     for (const line of lines.slice(1)) {
       const c = line.split(';');
+      const month = c[iDate];
+      if (!month?.startsWith(String(year))) continue;
       const temp = parseFloat(c[iTemp]);
       const rain = parseFloat(c[iRain]);
       if (!Number.isFinite(temp) || !Number.isFinite(rain)) continue;
       const cellKey = `${c[iX]},${c[iY]}`;
-      const acc = months.get(cellKey) ?? { temp: 0, rain: 0, count: 0 };
+      const acc = byCell.get(cellKey) ?? { temp: 0, rain: 0, months: new Set<string>() };
+      if (acc.months.has(month)) continue;
       acc.temp += temp;
       acc.rain += rain;
-      acc.count++;
-      months.set(cellKey, acc);
+      acc.months.add(month);
+      byCell.set(cellKey, acc);
     }
 
     const cells: SafranCell[] = [];
-    for (const [cellKey, acc] of months) {
+    for (const [cellKey, acc] of byCell) {
       const at = coords.get(cellKey);
-      if (!at || acc.count !== 12) continue;
+      if (!at || acc.months.size !== 12) continue;
       cells.push({
         key: cellKey,
         lat: at.lat,
