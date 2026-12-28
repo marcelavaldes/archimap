@@ -318,9 +318,11 @@ async function run(story) {
   try {
     let detail = await story.play(page, context);
     if (detail?.screenshot) { picture = detail; detail = ''; } // the story ended in another window
-    check(crashes.length === 0, `the page crashed: ${crashes[0]}`);
+    if (crashes.length) throw new Error();
     return { story, status: story.gap ? 'NOW WORKS' : 'pass', detail };
   } catch (e) {
+    // Before the gap: a crash may be the very reason the story could not be finished.
+    if (crashes.length) return { story, status: 'FAIL', detail: `the page crashed: ${crashes[0]}` };
     return { story, status: story.gap && e instanceof Unmet ? 'known gap' : 'FAIL', detail: e.message.split('\n')[0] };
   } finally {
     await picture.screenshot({ path: `${OUT}/${story.id}.png` }).catch(() => {});
