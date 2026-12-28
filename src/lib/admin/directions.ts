@@ -10,8 +10,8 @@
  * - PUT /api/admin/criteria/[id] refuses to change `higher_is_better`;
  * - both ingestion entry points refuse to run when the database's flag
  *   disagrees with this table (see directionMismatch);
- * - tests/criterion-directions.test.ts checks this table against the seed
- *   migration, so a fresh database starts in agreement.
+ * - tests/criterion-directions.test.ts checks this table against the migrations
+ *   that create criteria, so a fresh database starts in agreement.
  *
  * To change a direction: edit it here and in a new migration that updates
  * `criteria.higher_is_better`, list that migration in
@@ -22,6 +22,7 @@ export const CRITERION_DIRECTIONS = {
   temperature: true, // warmer is "better" for livability
   sunshine: true,
   rainfall: false, // less rain is "better" for livability
+  hotDays: false, // fewer days at 30 °C is better
   propertyPrice: false,
   localTax: false,
   medianIncome: true,
@@ -29,6 +30,7 @@ export const CRITERION_DIRECTIONS = {
   internetSpeed: true,
   hospitalAccess: false, // lower distance is better
   publicTransport: true,
+  stationDistance: false, // lower distance is better
   culturalVenues: true,
   crimeRate: false,
 } as const satisfies Record<string, boolean>;

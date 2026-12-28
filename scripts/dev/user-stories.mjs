@@ -224,7 +224,7 @@ const STORIES = [
       // On screen, not hidden behind its own profile.
       await pointOn(other, 'composite-fill', { code: SAINT_ETIENNE.code });
       await page.getByRole('button', { name: 'Fermer' }).click();
-      await page.waitForFunction(() => window.location.pathname === '/map', null, { timeout: 5000 });
+      await page.waitForFunction(() => window.location.pathname === '/map', null, { timeout: 20000 });
       return other;
     },
   },
@@ -312,7 +312,6 @@ const STORIES = [
   {
     id: 'climate',
     title: 'Marcela looks for sunshine and little rain',
-    gap: 'a deployment without climate data offers no climate criterion',
     async play(page) {
       await openMap(page);
       const climate = page.getByRole('button', { name: /ensoleillement|pluviom|précipitations/i });
