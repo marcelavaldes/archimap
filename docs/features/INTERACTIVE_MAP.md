@@ -4,6 +4,16 @@
 
 The ArchiMap interactive map now includes comprehensive tooltip, detail panel, breadcrumb navigation, and click-based hierarchical navigation features.
 
+## Where they are used
+
+`/map` (`src/app/map/page.tsx`) shows the tooltip and the detail panel for communes, in both modes.
+In weighted mode both also give the commune's weighted score. There the panel is opened with
+`modal={false}`: no backdrop, so the map stays usable beside it and another commune can be picked
+directly. Regions on `/map` react to neither pointing nor clicking.
+
+`FranceMap`, used by the region and département pages, has the hierarchical navigation described
+below.
+
 ## Components
 
 ### 1. Tooltip Component (`src/components/Map/Tooltip.tsx`)

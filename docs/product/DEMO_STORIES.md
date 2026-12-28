@@ -1,0 +1,44 @@
+# Demo Stories
+
+The stories Gui and Marcela use to judge a running demo, chosen on 2026-12-28. Each one is something
+they would really do while looking for a place to live, from opening the map to agreeing on a find.
+
+They are played in a real browser by `scripts/dev/user-stories.mjs`:
+
+```bash
+bun run test:stories -- --base http://localhost:3000 --out /tmp/stories
+```
+
+The script reports each story as `pass`, `known gap` or `FAIL`, and saves a picture of how it ended.
+The admin story is `skipped` unless `ADMIN_PASSWORD` is set. Play them against a server with a database:
+in fixture mode **commune-link** fails, because that page reads the database, and **climate** already
+works, because the fixture holds climate data.
+
+A browser run shows that a story can be finished, not that it feels clear: it comes before the two of
+them try the same stories by hand, and does not replace it.
+
+## Stories that work
+
+| Story | A good result |
+|---|---|
+| **first-look** · Marcela opens the map for the first time and picks a criterion | She finds a criterion and the Loire is coloured by it |
+| **cheap-homes** · Gui looks for the cheapest homes in the Loire | Pointing at a commune gives its price; a grey commune says it has none |
+| **our-weighting** · They weigh what matters to them and the map recolours | The colour of a commune is the weighted average of its scores, and follows the sliders |
+| **name-a-place** · Gui points at a colour to learn which commune it is | Pointing gives the name and score; a click opens the full profile beside the map |
+| **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
+
+## Known gaps, in the order they should be closed
+
+| Story | What is missing |
+|---|---|
+| **share-a-find** · Gui shares a find: one link with the weighting, the commune and its profile | The address does not carry the commune |
+| **commune-link** · Marcela opens a link to one commune, in the Loire or elsewhere | `/map/commune/<code>` is blank |
+| **search** · Marcela types a town's name to see how it scores | The search box is a placeholder, and `/api/search` does not find "saint etienne" for Saint-Étienne |
+| **phone** · Marcela opens the link on her phone | The side panel leaves about 100 of 390 pixels to the map |
+| **beyond-the-loire** · Gui looks at another area, such as Montpellier | The map only draws the scope in `src/lib/map/region.ts` |
+| **climate** · Marcela looks for sunshine and little rain | Needs a deployment whose database holds climate data; the category opens empty without saying why |
+| **compare** · They compare two finalists side by side | Nothing is built |
+| **leave-out-villages** · They leave out communes under 2,000 inhabitants | There is no population filter, so a weighting is often won by a village of a hundred people |
+
+When a gap is closed, the script says `NOW WORKS`: remove `gap` from the story there and move its
+row to the first table.
