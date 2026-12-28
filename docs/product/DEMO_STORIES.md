@@ -23,6 +23,7 @@ them try the same stories by hand, and does not replace it.
 | **name-a-place** · Gui points at a colour to learn which commune it is | Pointing gives the name and score; a click opens the full profile beside the map |
 | **share-a-find** · Gui shares a find: one link with the weighting, the commune and its profile | The other person sees the same weights, the same commune outlined, and its profile open |
 | **commune-link** · Marcela opens a link to one commune, in the Loire or elsewhere | `/map/commune/<code>` shows the place, outlined, with its profile |
+| **edge-link** · A weighted link to the edge of the Loire is opened on a laptop | The commune is on screen, not beyond the edge of the map |
 | **broken-profile** · A link is opened while the profile cannot be fetched | The panel says `Profil indisponible`, not that the commune does not exist |
 | **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
 

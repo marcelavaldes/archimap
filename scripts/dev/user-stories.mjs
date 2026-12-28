@@ -37,6 +37,8 @@ const PARALLEL = 4; // each page tiles the communes in software WebGL
 const STORY_TIMEOUT = 90_000;
 
 const SAINT_ETIENNE = { code: '42218', name: 'Saint-Étienne' };
+// The northern tip of the Loire, beyond the edge of the usual view on a laptop.
+const URBISE = { code: '42317', name: 'Urbise' };
 const MONTPELLIER = { code: '34172', name: 'Montpellier' };
 
 const parseWeights = (raw) =>
@@ -225,6 +227,20 @@ const STORIES = [
         await waitForChoropleth(page, 'selected-line', STORY_TIMEOUT);
       }
       return `${MONTPELLIER.name} and ${SAINT_ETIENNE.name} open outlined; an unknown code says so`;
+    },
+  },
+  {
+    id: 'edge-link',
+    title: 'A weighted link to the edge of the Loire opens with the commune on a laptop screen',
+    context: { viewport: { width: 1366, height: 680 } },
+    async play(page) {
+      await openMap(page, `${BASE}/map/commune/${URBISE.code}?mode=composite&w=${WEIGHTS}`, 'composite-fill');
+      await expectProfile(page, URBISE.name);
+      await waitForChoropleth(page, 'selected-line', STORY_TIMEOUT);
+      await page.waitForFunction(
+        ([FIND]) => !eval(FIND).isMoving(), [FIND_MAP], { timeout: STORY_TIMEOUT }
+      );
+      await pointOn(page, 'composite-fill', { code: URBISE.code });
     },
   },
   {

@@ -33,6 +33,16 @@ function eachPosition(coordinates: unknown, visit: (position: [number, number]) 
   else coordinates.forEach((nested) => eachPosition(nested, visit));
 }
 
+/** Whether all of `bounds` shows, in the part of the map the profile leaves free. */
+function isInView(mapInstance: maplibregl.Map, bounds: maplibregl.LngLatBounds): boolean {
+  const { clientWidth, clientHeight } = mapInstance.getContainer();
+  const right = clientWidth - (mapInstance.getPadding().right ?? 0);
+  return [bounds.getSouthWest(), bounds.getNorthEast()].every((corner) => {
+    const { x, y } = mapInstance.project(corner);
+    return x >= 0 && x <= right && y >= 0 && y <= clientHeight;
+  });
+}
+
 interface HoveredCommune {
   feature: GeoFeatureProperties;
   /** Null when the commune has no data for any weighted criterion. */
@@ -91,13 +101,33 @@ export default function MapPage() {
     return mode === 'composite' && DEMO_DEPARTEMENTS.includes(departementOf(code)) ? null : code;
   });
   const isFirstView = useRef(true);
+
+  // The usual view does not hold the whole Loire on a laptop screen. When the
+  // page was opened on a commune beyond its edge, move there, at the same zoom.
+  // The outline and the first view arrive in either order: the later one acts.
+  const [openedOn] = useState(selectedCommune?.code);
+  const openedOnShown = useRef(false);
+  const openedOnBounds = useRef<maplibregl.LngLatBounds | null>(null);
+  const revealOpenedOn = useCallback((mapInstance: maplibregl.Map) => {
+    const bounds = openedOnBounds.current;
+    if (!bounds || isFirstView.current) return;
+    openedOnBounds.current = null; // once: afterwards the camera is the user's
+    const reveal = () => {
+      if (!isInView(mapInstance, bounds)) mapInstance.easeTo({ center: bounds.getCenter(), duration: 500 });
+    };
+    if (mapInstance.isMoving()) mapInstance.once('moveend', reveal);
+    else reveal();
+  }, []);
   const showView = useCallback((mapInstance: maplibregl.Map, center: [number, number], zoom: number) => {
     const keepsLinkedCommune = isFirstView.current && linkedCommune !== null;
     isFirstView.current = false;
-    if (!keepsLinkedCommune) mapInstance.flyTo({ center, zoom, duration: 1000 });
+    if (!keepsLinkedCommune) {
+      mapInstance.flyTo({ center, zoom, duration: 1000 });
+      revealOpenedOn(mapInstance);
+    }
     // The layer just added would otherwise cover the outline of the selection.
     if (mapInstance.getLayer('selected-line')) mapInstance.moveLayer('selected-line');
-  }, [linkedCommune]);
+  }, [linkedCommune, revealOpenedOn]);
 
   // Guards against out-of-order loads, the same hazard fixed in 39412ff for
   // commune fetches: mode/criteria can change while a multi-département load is
@@ -687,22 +717,28 @@ export default function MapPage() {
           source: 'selected',
           paint: { 'line-color': '#111827', 'line-width': 3 },
         });
+        if (selectedCode !== openedOn) return;
+        const bounds = new maplibregl.LngLatBounds();
+        eachPosition((feature.geometry as GeoJSON.Polygon).coordinates, (p) => bounds.extend(p));
         if (selectedCode === linkedCommune) {
-          const bounds = new maplibregl.LngLatBounds();
-          eachPosition((feature.geometry as GeoJSON.Polygon).coordinates, (p) => bounds.extend(p));
           const padding = Math.min(80, mapInstance.getContainer().clientWidth / 4);
           mapInstance.fitBounds(bounds, { padding, maxZoom: 11, duration: 1000 });
+        } else if (!openedOnShown.current) {
+          openedOnShown.current = true;
+          openedOnBounds.current = bounds;
+          revealOpenedOn(mapInstance);
         }
       })
       .catch((e) => logRef.current('ERROR', 'error', `Failed to outline ${selectedCode}`, { error: String(e) }));
 
     return () => {
       cancelled = true;
+      openedOnBounds.current = null;
       if (map.current !== mapInstance) return; // the map itself is gone
       if (mapInstance.getLayer('selected-line')) mapInstance.removeLayer('selected-line');
       if (mapInstance.getSource('selected')) mapInstance.removeSource('selected');
     };
-  }, [isMapReady, selectedCode, linkedCommune]);
+  }, [isMapReady, selectedCode, linkedCommune, openedOn, revealOpenedOn]);
 
   const buildTime = process.env.NEXT_PUBLIC_BUILD_TIME
     ? new Date(process.env.NEXT_PUBLIC_BUILD_TIME).toLocaleString('fr-FR', { timeZone: 'UTC' })
