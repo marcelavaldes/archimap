@@ -19,24 +19,13 @@ Last updated: 2026-02-13
 > - Sunshine: `data/synchro_ftp/BASE/MENS/` and `MENS_COMP/`, monthly station records.
 >
 > - Hot days: the same monthly station records (`latest` and `previous`), columns `NBJTX25`,
->   `NBJTX30` and `NBJTX35`. Each town hall gets the average of its five nearest stations, moved to
->   its altitude (8 °C per 1,000 m). Altitudes come from IGN's elevation service,
+>   `NBJTX30` and `NBJTX35`. Each town hall gets the average of up to five stations within 60 km,
+>   the nearest weighing most, moved to its altitude (8 °C per 1,000 m). Réunion and Mayotte have no
+>   value: June to August is winter there. Altitudes come from IGN's elevation service,
 >   `https://data.geopf.fr/altimetrie/`. The daily SAFRAN grid was tried first and dropped: it
->   counts about 11 hot days too few per summer.
+>   was 11.7 days a summer off on average, nearly always too few.
 >
 > The rest of this section is the survey made before the runners were written.
-
-### Railway stations
-
-`stationDistance` reads
-[Gares de voyageurs du réseau ferré national](https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1)
-(SNCF Gares & Connexions, ODbL, about 2,800 stations) and measures in a straight line from the town
-hall. Corsica and overseas have no value: their railways are not in the list. The distance says
-nothing of how often trains call.
-
-Distance to any stop was considered and dropped. In the national
-[list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are
-within 12 km of one, against 66 % for a station.
 
 **Source:** Météo-France via data.gouv.fr
 **Data Portal:** https://donneespubliques.meteofrance.fr/
@@ -88,6 +77,20 @@ wget https://www.data.gouv.fr/[department-specific-url]
 - Data is at station level, requires geocoding to commune
 - For commune-level aggregation, use nearest station or interpolation
 - Sunshine hours may require separate data files
+
+---
+
+## Railway stations
+
+`stationDistance` reads
+[Gares de voyageurs du réseau ferré national](https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1)
+(SNCF Gares & Connexions, ODbL, about 2,800 stations) and measures in a straight line from the town
+hall. Corsica and overseas have no value: their railways are not in the list. The distance says
+nothing of how often trains call.
+
+Distance to any stop was considered and dropped. In the national
+[list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are
+within 12 km of one, against 66 % for a station.
 
 ---
 
