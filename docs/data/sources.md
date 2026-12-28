@@ -10,6 +10,16 @@ Last updated: 2026-02-13
 
 ### Météo-France Open Data
 
+> **What the runners read today** (checked 2026-12-28). The files are in the bucket
+> `https://meteofrance.s3.sbg.io.cloud.ovh.net`, which replaced
+> `object.files.data.gouv.fr/meteofrance`.
+>
+> - Temperature and rainfall: `data/REF_CC/SIM_MENS/MENS_SIM2_<year>.csv.gz`, the SAFRAN/SIM2
+>   monthly reanalysis on an 8 km grid, one file per year.
+> - Sunshine: `data/synchro_ftp/BASE/MENS/` and `MENS_COMP/`, monthly station records.
+>
+> The rest of this section is the survey made before the runners were written.
+
 **Source:** Météo-France via data.gouv.fr
 **Data Portal:** https://donneespubliques.meteofrance.fr/
 **Documentation:** https://confluence-meteofrance.atlassian.net/wiki/spaces/OpenDataMeteoFrance/overview
