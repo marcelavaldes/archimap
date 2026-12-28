@@ -388,7 +388,13 @@ async function downloadZipCSV(url: string, csvPattern?: RegExp): Promise<string>
  * Sunshine gets no such upgrade, and the comment on ingestSunshine says why.
  */
 
-const METEOFRANCE_BUCKET = 'https://object.files.data.gouv.fr/meteofrance';
+/**
+ * Moved here from object.files.data.gouv.fr/meteofrance, whose name no
+ * longer resolved on 2026-12-08. If this one goes too, the current address is in
+ * the resource URLs of any Météo-France dataset on data.gouv.fr, for example
+ * 65e040c50a5c6872ebebc711 (SIM mensuelle).
+ */
+const METEOFRANCE_BUCKET = 'https://meteofrance.s3.sbg.io.cloud.ovh.net';
 
 /**
  * List the keys under a prefix of Météo France's public data.gouv.fr bucket.
@@ -442,40 +448,38 @@ interface SafranAnnual {
 const SAFRAN_MAX_KM = 20;
 
 /**
- * Temperature and rainfall come out of the same 25 MB file and the admin page
- * can run them back to back, so parse it once per process. The cached value is
- * the ~9,900-cell annual aggregate, not the 86 MB of text it came from.
+ * Temperature and rainfall come out of the same file and the admin page can run
+ * them back to back, so parse it once per process. The cached value is the
+ * ~9,900-cell annual aggregate, not the text it came from.
  */
 let safranAnnualCache: Promise<SafranAnnual> | null = null;
 
 function getSafranAnnual(log: LogFn): Promise<SafranAnnual> {
-  if (!safranAnnualCache) safranAnnualCache = loadSafranAnnual(log);
+  if (!safranAnnualCache) {
+    safranAnnualCache = loadSafranAnnual(log);
+    // A failure is not worth remembering: the next run should try again.
+    safranAnnualCache.catch(() => { safranAnnualCache = null; });
+  }
   return safranAnnualCache;
 }
 
-async function loadSafranAnnual(log: LogFn): Promise<SafranAnnual> {
-  const keys = await listBucketKeys('data/synchro_ftp/REF_CC/SIM_MENS/');
-  const archive = keys.find((k) => /MENS_SIM2_latest-[\d-]+\.csv\.gz$/.test(k));
-  if (!archive) {
-    throw new Error(
-      `No MENS_SIM2_latest-*.csv.gz under data/synchro_ftp/REF_CC/SIM_MENS/ (saw ${keys.length} keys)`
-    );
-  }
-  log(`  Archive: ${archive.split('/').pop()}`);
-
-  // The grid is defined in Lambert II étendu, but Météo France ships the
-  // WGS84 equivalent of every node alongside it. Reading their table beats
-  // reimplementing the projection and getting the datum shift subtly wrong.
-  const coordCsv = await (
+/**
+ * Where each SAFRAN cell is, keyed "LAMBX,LAMBY".
+ *
+ * The grid is defined in Lambert II étendu, but Météo France ships the WGS84
+ * equivalent of every node alongside it. Reading their table beats
+ * reimplementing the projection and getting the datum shift subtly wrong.
+ */
+async function loadSafranGrid(log: LogFn): Promise<Map<string, { lat: number; lon: number }>> {
+  const csv = await (
     await fetchWithRetry(
-      `${METEOFRANCE_BUCKET}/data/synchro_ftp/REF_CC/SIM/coordonnees_grille_safran_lambert-2-etendu.csv`
+      `${METEOFRANCE_BUCKET}/data/REF_CC/SIM/coordonnees_grille_safran_lambert-2-etendu.csv`
     )
   ).text();
 
   const coords = new Map<string, { lat: number; lon: number }>();
-  const coordLines = coordCsv.trim().split('\n');
-  for (let i = 1; i < coordLines.length; i++) {
-    const c = coordLines[i].split(';');
+  for (const line of csv.trim().split('\n').slice(1)) {
+    const c = line.split(';');
     if (c.length < 4) continue;
     // LAMBX (hm);LAMBY (hm);LAT_DG;LON_DG — decimal comma, French style.
     const lat = parseFloat(c[2].replace(',', '.'));
@@ -486,91 +490,82 @@ async function loadSafranAnnual(log: LogFn): Promise<SafranAnnual> {
   }
   if (coords.size === 0) throw new Error('SAFRAN grid coordinate table is empty');
   log(`  ${coords.size} SAFRAN grid cells (8 km mesh, metropolitan France)`);
+  return coords;
+}
 
-  const text = await downloadGzipped(`${METEOFRANCE_BUCKET}/${archive}`);
-
-  const headerEnd = text.indexOf('\n');
-  const header = text.slice(0, headerEnd).trim().split(';');
-  const iX = header.indexOf('LAMBX');
-  const iY = header.indexOf('LAMBY');
-  const iDate = header.indexOf('DATE');
-  const iTemp = header.indexOf('T');
-  const iRain = header.indexOf('PRETOTM');
-  if (iX < 0 || iY < 0 || iDate < 0 || iTemp < 0 || iRain < 0) {
-    throw new Error(`Unexpected SIM2 monthly columns: ${header.slice(0, 8).join(';')}`);
+/**
+ * The yearly archives under a prefix, newest first. There is one file per
+ * calendar year, `<name>_<year>.csv.gz`, and the current year's is partial.
+ */
+async function listYearlyArchives(prefix: string): Promise<{ year: number; key: string }[]> {
+  const keys = await listBucketKeys(prefix);
+  const archives = keys.flatMap((key) => {
+    const year = /_(\d{4})\.csv\.gz$/.exec(key)?.[1];
+    return year ? [{ year: Number(year), key }] : [];
+  });
+  if (archives.length === 0) {
+    throw new Error(`No yearly archive under ${prefix} (saw ${keys.length} keys): the layout has changed`);
   }
+  return archives.sort((a, b) => b.year - a.year);
+}
 
-  interface Accumulator {
-    tempSum: number;
-    tempMonths: number;
-    rainSum: number;
-    rainMonths: number;
-  }
-  const byYear = new Map<number, Map<string, Accumulator>>();
+async function loadSafranAnnual(log: LogFn): Promise<SafranAnnual> {
+  const archives = await listYearlyArchives('data/REF_CC/SIM_MENS/');
+  const coords = await loadSafranGrid(log);
 
-  // Walked by index rather than split('\n'): the archive is ~86 MB and 760,000
-  // lines decompressed, and materialising every line at once is pure waste when
-  // only one year of them survives the filter.
-  for (let pos = headerEnd + 1; pos < text.length; ) {
-    let end = text.indexOf('\n', pos);
-    if (end === -1) end = text.length;
-    const line = text.slice(pos, end);
-    pos = end + 1;
-    if (!line) continue;
-
-    const c = line.split(';');
-    const yyyymm = c[iDate];
-    if (!yyyymm || yyyymm.length < 6) continue;
-    const year = Number(yyyymm.slice(0, 4));
-    if (!Number.isFinite(year)) continue;
-
-    let cells = byYear.get(year);
-    if (!cells) byYear.set(year, (cells = new Map()));
-    const cellKey = `${c[iX]},${c[iY]}`;
-    let acc = cells.get(cellKey);
-    if (!acc) cells.set(cellKey, (acc = { tempSum: 0, tempMonths: 0, rainSum: 0, rainMonths: 0 }));
-
-    const temp = parseFloat(c[iTemp]);
-    const rain = parseFloat(c[iRain]);
-    if (Number.isFinite(temp)) {
-      acc.tempSum += temp;
-      acc.tempMonths++;
+  // The most recent calendar year covered in full. Deriving it from the data
+  // rather than from `new Date()` is what stops this breaking every January, and
+  // it waits rather than half-counting when a month is published late — a
+  // partial year would understate rainfall for the whole country. Three files
+  // cover the partial current year, a late one, and the answer.
+  for (const { year, key } of archives.slice(0, 3)) {
+    const lines = (await downloadGzipped(`${METEOFRANCE_BUCKET}/${key}`)).split('\n');
+    const header = lines[0].trim().split(';');
+    const iX = header.indexOf('LAMBX');
+    const iY = header.indexOf('LAMBY');
+    const iTemp = header.indexOf('T');
+    const iRain = header.indexOf('PRETOTM');
+    if (iX < 0 || iY < 0 || iTemp < 0 || iRain < 0) {
+      throw new Error(`Unexpected SIM2 monthly columns in ${key}: ${header.slice(0, 8).join(';')}`);
     }
-    if (Number.isFinite(rain)) {
-      acc.rainSum += rain;
-      acc.rainMonths++;
-    }
-  }
 
-  // The most recent calendar year the archive covers in full. Deriving it from
-  // the data rather than from `new Date()` is what stops this breaking every
-  // January, and it waits rather than half-counting when a month is published
-  // late — a partial year would understate rainfall for the whole country.
-  for (const year of [...byYear.keys()].sort((a, b) => b - a)) {
-    const complete = [...byYear.get(year)!.entries()].filter(
-      ([, a]) => a.tempMonths === 12 && a.rainMonths === 12
-    );
-    if (complete.length < coords.size * 0.9) continue;
+    // One line per cell and month.
+    const months = new Map<string, { temp: number; rain: number; count: number }>();
+    for (const line of lines.slice(1)) {
+      const c = line.split(';');
+      const temp = parseFloat(c[iTemp]);
+      const rain = parseFloat(c[iRain]);
+      if (!Number.isFinite(temp) || !Number.isFinite(rain)) continue;
+      const cellKey = `${c[iX]},${c[iY]}`;
+      const acc = months.get(cellKey) ?? { temp: 0, rain: 0, count: 0 };
+      acc.temp += temp;
+      acc.rain += rain;
+      acc.count++;
+      months.set(cellKey, acc);
+    }
 
     const cells: SafranCell[] = [];
-    for (const [key, acc] of complete) {
-      const at = coords.get(key);
-      if (!at) continue;
+    for (const [cellKey, acc] of months) {
+      const at = coords.get(cellKey);
+      if (!at || acc.count !== 12) continue;
       cells.push({
-        key,
+        key: cellKey,
         lat: at.lat,
         lon: at.lon,
-        meanTempC: Math.round((acc.tempSum / 12) * 10) / 10,
-        totalRainMm: Math.round(acc.rainSum),
+        meanTempC: Math.round((acc.temp / 12) * 10) / 10,
+        totalRainMm: Math.round(acc.rain),
       });
     }
-    if (cells.length === 0) continue;
+    if (cells.length < coords.size * 0.9) {
+      log(`  ${year} is not complete yet, looking further back`);
+      continue;
+    }
 
     log(`  ${cells.length} cells with a complete ${year}`);
     return { year, cells };
   }
 
-  throw new Error('No complete calendar year in the SIM2 monthly archive');
+  throw new Error('No complete calendar year in the three latest SIM2 monthly archives');
 }
 
 // --- Temperature ---
@@ -624,8 +619,8 @@ async function ingestRainfall(log: LogFn): Promise<IngestionResult> {
   log('Step 2: Loading the SAFRAN/SIM2 8 km reanalysis...');
   const safran = await getSafranAnnual(log);
   const source = `Météo France — réanalyse SAFRAN/SIM2, maille 8 km (${safran.year})`;
-  // PRETOTM is the month's total precipitation in mm, rain and snow-water
-  // together, so the twelve sum straight to the annual total.
+  // The month's total precipitation in mm, rain and snow-water together, so
+  // the twelve sum straight to the annual total.
   const cells: SourcePoint[] = safran.cells.map((c) => ({
     id: c.key,
     lat: c.lat,
@@ -719,6 +714,9 @@ async function ingestSunshine(log: LogFn): Promise<IngestionResult> {
   }
   const byYear = new Map<number, Map<string, StationYear>>();
   let failed = 0;
+  // From the 26th on, the month in progress passes the 25-day test below. In
+  // December that would make an unfinished year look complete.
+  const currentMonth = new Date().toISOString().slice(0, 7).replace('-', '');
 
   for (let i = 0; i < keys.length; i += 12) {
     await Promise.all(
@@ -755,7 +753,7 @@ async function ingestSunshine(log: LogFn): Promise<IngestionResult> {
             }
 
             const yyyymm = cols[iMonth];
-            if (!yyyymm || yyyymm.length < 6) continue;
+            if (!yyyymm || yyyymm.length < 6 || yyyymm === currentMonth) continue;
             const year = Number(yyyymm.slice(0, 4));
             if (!Number.isFinite(year)) continue;
 
