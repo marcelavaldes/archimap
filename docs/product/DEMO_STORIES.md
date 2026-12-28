@@ -28,7 +28,7 @@ them try the same stories by hand, and does not replace it.
 | **commune-link** · Marcela opens a link to one commune, in the Loire or elsewhere | `/map/commune/<code>` shows the place, outlined, with its profile. Montpellier needs the database: the offline sample data knows only the Loire |
 | **edge-link** · A weighted link to the edge of the Loire is opened on a laptop | The commune is on screen, not beyond the edge of the map |
 | **broken-profile** · A link is opened while the profile cannot be fetched | The panel says `Profil indisponible`, not that the commune does not exist |
-| **climate** · Marcela looks for sunshine and little rain | She finds climate criteria and the map is coloured by them. Needs a database whose climate data has been loaded |
+| **climate** · Marcela looks for sunshine and little rain | She finds climate criteria and the map is coloured by them. A database must have its climate data loaded first; the offline sample data already has it |
 | **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
 
 ## Known gaps, in the order they should be closed
