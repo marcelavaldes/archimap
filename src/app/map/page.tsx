@@ -380,6 +380,13 @@ export default function MapPage() {
       }
     }
 
+    // The label under a still pointer was read before this recolouring.
+    setHovered((h) => {
+      if (!h) return h;
+      const { score, coverage } = compositeScore(scores[h.feature.code], weights);
+      return { ...h, weighted: score === null ? null : { score, coverage } };
+    });
+
     const stats = {
       total: features.length,
       scored,
