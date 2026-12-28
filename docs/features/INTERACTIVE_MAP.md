@@ -13,7 +13,8 @@ directly. Regions on `/map` react to neither pointing nor clicking.
 
 The open commune is part of the address: `/map/commune/<INSEE code>`, with the weighting in the
 query string. That link opens the same map, the commune outlined and its profile beside it. It works
-for any commune in France, including those the map does not colour. The criterion picked in the
+for any commune in France, including those the map does not colour, when the app runs against the
+database; the offline sample data (`ARCHIMAP_FIXTURE=1`) knows only the Loire. The criterion picked in the
 single-criterion mode is not in the address.
 
 `FranceMap`, now used only by the region and département pages, has the hierarchical navigation described
