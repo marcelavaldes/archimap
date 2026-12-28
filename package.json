@@ -13,7 +13,8 @@
     "test:auth": "bun tests/admin-session.test.ts && bun tests/admin-auth-flow.test.ts",
     "ingest:geo": "bun run scripts/ingest/geo.ts",
     "fixture:build": "bun run scripts/fixture/build-fixture.ts",
-    "dev:shots": "node scripts/dev/screenshot-map.mjs"
+    "dev:shots": "node scripts/dev/screenshot-map.mjs",
+    "test:stories": "node scripts/dev/user-stories.mjs"
   },
   "dependencies": {
     "@supabase/postgrest-js": "2.95.3",

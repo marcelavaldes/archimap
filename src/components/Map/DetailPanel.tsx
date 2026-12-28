@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { GeoFeatureProperties } from '@/types/geo';
 import type { Criterion } from '@/types/criteria';
-import { interpolateColor } from '@/lib/map/colors';
+import { compositeColor, interpolateColor } from '@/lib/map/colors';
+import { compositeScore } from '@/lib/map/composite';
 import { CriteriaRadar, buildRadarScores } from '@/components/Charts';
 import { X, Loader2 } from 'lucide-react';
 
@@ -26,9 +27,20 @@ interface DetailPanelProps {
   onClose: () => void;
   criterionId?: string | null;
   criteria?: Record<string, Criterion> | null;
+  /** Weighted mode only: adds the commune's score under these weights. */
+  weights?: Record<string, number>;
+  /** false leaves the map usable beside the panel, to pick another commune. */
+  modal?: boolean;
 }
 
-export function DetailPanel({ feature, onClose, criterionId, criteria }: DetailPanelProps) {
+export function DetailPanel({
+  feature,
+  onClose,
+  criterionId,
+  criteria,
+  weights,
+  modal = true,
+}: DetailPanelProps) {
   const [communeData, setCommuneData] = useState<CommuneData | null>(null);
   // Tracks which commune code the last fetch settled for, so "loading" can be
   // derived instead of set synchronously at the top of the effect below.
@@ -100,13 +112,22 @@ export function DetailPanel({ feature, onClose, criterionId, criteria }: DetailP
   // Build radar scores from fetched data
   const radarScores = activeCommuneData ? buildRadarScores(activeCommuneData.criteria, criteria ?? undefined) : [];
 
+  const weighted = activeCommuneData && weights
+    ? compositeScore(
+        Object.fromEntries(Object.entries(activeCommuneData.criteria).map(([id, c]) => [id, c.score])),
+        weights
+      )
+    : null;
+
   return (
     <>
       {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/20 z-40 transition-opacity"
-        onClick={onClose}
-      />
+      {modal && (
+        <div
+          className="fixed inset-0 bg-black/20 z-40 transition-opacity"
+          onClick={onClose}
+        />
+      )}
 
       {/* Panel */}
       <div
@@ -154,6 +175,37 @@ export function DetailPanel({ feature, onClose, criterionId, criteria }: DetailP
               )}
             </div>
           </section>
+
+          {weighted && (
+            <section>
+              <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                Score pondéré
+              </h3>
+              {weighted.score === null ? (
+                <div className="text-sm text-muted-foreground italic">
+                  Aucune donnée pour les critères pondérés.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex justify-between items-baseline">
+                    <span className="text-sm text-muted-foreground">
+                      {weighted.presentCount}/{weighted.weightedCount} critères pondérés
+                    </span>
+                    <span className="text-sm font-semibold">{Math.round(weighted.score)}/100</span>
+                  </div>
+                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${weighted.score}%`,
+                        backgroundColor: compositeColor(weighted.score),
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Radar Chart - All Criteria Overview */}
           {feature.level === 'commune' && (

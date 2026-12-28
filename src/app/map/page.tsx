@@ -5,9 +5,12 @@ import maplibregl from 'maplibre-gl';
 import { useMapContext } from './layout';
 import { generateColorStops, compositeColorStops, compositeGradientCss } from '@/lib/map/colors';
 import { compositeScore } from '@/lib/map/composite';
+import type { GeoFeatureProperties } from '@/types/geo';
 import { DEMO_REGION } from '@/lib/map/region';
 import { useDebug } from '@/lib/debug/DebugContext';
 import { DemoBanner } from '@/components/Map/DemoBanner';
+import { DetailPanel } from '@/components/Map/DetailPanel';
+import { Tooltip, type WeightedScore } from '@/components/Map/Tooltip';
 
 // The demo's scope. Single source of truth in src/lib/map/region.ts — the
 // fixture builder and the fixture server read the same list, so the map can
@@ -16,6 +19,17 @@ const DEMO_DEPARTEMENTS = DEMO_REGION.departements;
 
 /** Sources this page owns; cleared before either mode draws. */
 const MANAGED_SOURCES = ['communes', 'regions', 'composite'];
+
+/** The layers that draw communes, one per mode. Only one exists at a time. */
+const COMMUNE_LAYERS = ['communes-fill', 'composite-fill'];
+
+interface HoveredCommune {
+  feature: GeoFeatureProperties;
+  /** Null when the commune has no data for any weighted criterion. */
+  weighted: WeightedScore | null;
+  x: number;
+  y: number;
+}
 
 interface CompositeStats {
   total: number;
@@ -53,6 +67,10 @@ export default function MapPage() {
   const compositeComplete = useRef(false);
   const [compositeStats, setCompositeStats] = useState<CompositeStats | null>(null);
 
+  const [hovered, setHovered] = useState<HoveredCommune | null>(null);
+  const [selectedCommune, setSelectedCommune] = useState<GeoFeatureProperties | null>(null);
+  const closeDetail = useCallback(() => setSelectedCommune(null), []);
+
   // Guards against out-of-order loads, the same hazard fixed in 39412ff for
   // commune fetches: mode/criteria can change while a multi-département load is
   // still in flight, and the loser must not draw over the winner.
@@ -70,6 +88,8 @@ export default function MapPage() {
       if (mapInstance.getLayer(`${sourceId}-fill`)) mapInstance.removeLayer(`${sourceId}-fill`);
       if (mapInstance.getSource(sourceId)) mapInstance.removeSource(sourceId);
     });
+    // The commune under a still pointer just went away, and no mouseleave says so.
+    setHovered(null);
   }, []);
 
   // Build choropleth fill-color expression
@@ -545,6 +565,33 @@ export default function MapPage() {
       logRef.current('MAP', 'success', 'MapLibre loaded and ready');
     });
 
+    // Bound once, by layer id: MapLibre ignores ids that are not on the map, so
+    // these keep working as the modes remove and re-add their layers.
+    mapInstance.on('mousemove', COMMUNE_LAYERS, (e) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      mapInstance.getCanvas().style.cursor = 'pointer';
+      const { hasComposite, composite, coverage } = feature.state;
+      setHovered({
+        feature: feature.properties as GeoFeatureProperties,
+        weighted: hasComposite ? { score: composite, coverage } : null,
+        // Viewport coordinates: the tooltip is position:fixed, and e.point is
+        // relative to the map, which starts after the header and the sidebar.
+        x: e.originalEvent.clientX,
+        y: e.originalEvent.clientY,
+      });
+    });
+    mapInstance.on('mouseleave', COMMUNE_LAYERS, () => {
+      mapInstance.getCanvas().style.cursor = '';
+      setHovered(null);
+    });
+    mapInstance.on('click', COMMUNE_LAYERS, (e) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      setHovered(null);
+      setSelectedCommune(feature.properties as GeoFeatureProperties);
+    });
+
     mapInstance.on('error', (e) => {
       const msg = e.error?.message || String(e);
       setStatus('Erreur carte: ' + msg);
@@ -590,12 +637,31 @@ export default function MapPage() {
   const selectedCrit = selectedCriterion && criteria?.[selectedCriterion]
     ? criteria[selectedCriterion]
     : null;
+  const isWeighted = mode === 'composite' && Object.values(weights).some((w) => w > 0);
 
   return (
     <div className="absolute inset-0">
       <div ref={mapContainer} className="w-full h-full" />
 
       <DemoBanner />
+
+      <Tooltip
+        feature={hovered?.feature ?? null}
+        x={hovered?.x ?? 0}
+        y={hovered?.y ?? 0}
+        criterionId={mode === 'single' ? selectedCriterion : null}
+        criteria={criteria}
+        weighted={isWeighted ? hovered?.weighted ?? null : undefined}
+      />
+
+      <DetailPanel
+        feature={selectedCommune}
+        onClose={closeDetail}
+        criterionId={mode === 'single' ? selectedCriterion : null}
+        criteria={criteria}
+        weights={isWeighted ? weights : undefined}
+        modal={false}
+      />
 
       {/* Status indicator */}
       <div className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-sm border border-gray-200 rounded-lg px-3 py-2 text-xs text-gray-600 z-30 shadow-sm">

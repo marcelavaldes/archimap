@@ -1,5 +1,8 @@
 # User Stories - ArchiMap
 
+This is the full specification. The short list we actually play against a running demo, with what
+works today, is [`DEMO_STORIES.md`](./DEMO_STORIES.md).
+
 ## Epic 1: Map Exploration
 
 ### US-1.1: View France Map

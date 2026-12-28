@@ -6,15 +6,24 @@ import type { Criterion } from '@/types/criteria';
 
 const TOOLTIP_OFFSET = 15;
 
+export interface WeightedScore {
+  /** 0-100, where 100 is good. */
+  score: number;
+  /** Share of the requested weight backed by data, 0-1. */
+  coverage: number;
+}
+
 interface TooltipProps {
   feature: GeoFeatureProperties | null;
   x: number;
   y: number;
   criterionId?: string | null;
   criteria?: Record<string, Criterion> | null;
+  /** Weighted mode only: the commune's score, or null when it has no data for it. */
+  weighted?: WeightedScore | null;
 }
 
-export function Tooltip({ feature, x, y, criterionId, criteria }: TooltipProps) {
+export function Tooltip({ feature, x, y, criterionId, criteria, weighted }: TooltipProps) {
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   // Viewport-clamped position depends on the tooltip's own rendered size, which
@@ -66,14 +75,9 @@ export function Tooltip({ feature, x, y, criterionId, criteria }: TooltipProps) 
 
   // Get criterion info if available
   const criterion: Criterion | undefined = criterionId ? criteria?.[criterionId] : undefined;
-  const criterionValue = feature.criterionValue as number | undefined;
-  const criterionScore = feature.criterionScore as number | undefined;
-
-  // Format criterion value with unit
-  const formatCriterionValue = (value: number | undefined, crit: Criterion | undefined): string => {
-    if (value === undefined || value === null) return 'N/A';
-    return `${value.toLocaleString('fr-FR')} ${crit?.unit || ''}`;
-  };
+  // Null as well as undefined: the API sends null for a commune without data.
+  const criterionValue = feature.criterionValue as number | null | undefined;
+  const criterionScore = feature.criterionScore as number | null | undefined;
 
   return (
     <div
@@ -90,15 +94,30 @@ export function Tooltip({ feature, x, y, criterionId, criteria }: TooltipProps) 
           {levelLabels[feature.level] || feature.level}
         </div>
         {/* Criterion value if selected */}
-        {criterion && criterionValue !== undefined && (
+        {criterion && (
           <div className="text-xs font-medium text-primary">
-            {criterion.name}: {formatCriterionValue(criterionValue, criterion)}
+            {criterion.name}:{' '}
+            {criterionValue == null
+              ? 'pas de donnée'
+              : `${criterionValue.toLocaleString('fr-FR')} ${criterion.unit}`}
           </div>
         )}
         {/* Score if available */}
-        {criterion && criterionScore !== undefined && (
+        {criterion && criterionScore != null && (
           <div className="text-xs text-muted-foreground">
             Score: {criterionScore}/100
+          </div>
+        )}
+        {weighted !== undefined && (
+          <div className="text-xs font-medium text-primary">
+            Score pondéré:{' '}
+            {weighted === null
+              ? 'pas de donnée'
+              : `${Math.round(weighted.score)}/100${
+                  weighted.coverage < 1
+                    ? ` (sur ${Math.round(weighted.coverage * 100)} % du poids)`
+                    : ''
+                }`}
           </div>
         )}
         {/* Population fallback when no criterion */}
