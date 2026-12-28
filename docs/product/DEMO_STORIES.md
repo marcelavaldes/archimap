@@ -10,6 +10,10 @@ bun run test:stories -- --base http://localhost:3000 --out /tmp/stories
 ```
 
 The script reports each story as `pass`, `known gap` or `FAIL`, and saves a picture of how it ended.
+The admin story is `skipped` unless `ADMIN_PASSWORD` is set. Play them against a server with a database:
+in fixture mode **commune-link** fails, because that page reads the database, and **climate** already
+works, because the fixture holds climate data.
+
 A browser run shows that a story can be finished, not that it feels clear: it comes before the two of
 them try the same stories by hand, and does not replace it.
 

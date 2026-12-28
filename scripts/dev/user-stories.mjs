@@ -98,7 +98,7 @@ async function hoverText(page, point, expected) {
   await page.mouse.move(point.x - 1, point.y);
   await page.mouse.move(point.x, point.y);
   const label = page.locator('.fixed.pointer-events-none').filter({ hasText: expected });
-  await label.waitFor({ timeout: 5000 }).catch(() => {
+  await label.waitFor().catch(() => {
     throw new Unmet(`pointing at ${point.name} does not say "${expected}"`);
   });
   return (await label.innerText()).replace(/\s+/g, ' ');
@@ -145,6 +145,14 @@ const STORIES = [
       const priced = await hoverText(page, await pointOn(page, 'communes-fill', { code: SAINT_ETIENNE.code }), '€/m²');
       const grey = await pointOn(page, 'communes-fill', { unscored: true });
       await hoverText(page, grey, 'pas de donnée');
+      // Its profile, opened under another criterion, must not lend that one's value to the price.
+      await pickCriterion(page, 'Qualité de Vie', 'Taux de criminalité');
+      const same = await pointOn(page, 'communes-fill', { code: grey.code });
+      await page.mouse.click(same.x, same.y);
+      await expectProfile(page, grey.name);
+      await pickCriterion(page, 'Coût de la Vie', 'Prix immobilier');
+      const price = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Prix immobilier' }) });
+      check((await price.innerText()).includes('Données non disponibles'), `the profile of ${grey.name} gives a price it does not have`);
       return `${priced}; ${grey.name} says it has no price`;
     },
   },
@@ -185,6 +193,13 @@ const STORIES = [
       const point = await pointOn(page, 'composite-fill', { code: SAINT_ETIENNE.code });
       const label = await hoverText(page, point, SAINT_ETIENNE.name);
       check(label.includes('Score pondéré'), 'the label does not give the weighted score');
+      // The weights can change without the pointer moving: the label follows the colour.
+      await page.locator(`#weight-${Object.keys(parseWeights(WEIGHTS))[0]}`).fill('1');
+      const score = Math.round(await paintedScore(page, SAINT_ETIENNE.code));
+      await page.locator('.fixed.pointer-events-none').filter({ hasText: `Score pondéré: ${score}/100` })
+        .waitFor().catch(() => {
+          throw new Unmet(`the label under a still pointer does not follow the weights to ${score}/100`);
+        });
       await page.mouse.click(point.x, point.y);
       await expectProfile(page, SAINT_ETIENNE.name);
       return label;
@@ -359,9 +374,11 @@ async function run(story) {
   try {
     let detail = await story.play(page, context);
     if (detail?.screenshot) { picture = detail; detail = ''; } // the story ended in another window
-    check(crashes.length === 0, `the page crashed: ${crashes[0]}`);
+    if (crashes.length) throw new Error();
     return { story, status: story.gap ? 'NOW WORKS' : 'pass', detail };
   } catch (e) {
+    // Before the gap: a crash may be the very reason the story could not be finished.
+    if (crashes.length) return { story, status: 'FAIL', detail: `the page crashed: ${crashes[0]}` };
     return { story, status: story.gap && e instanceof Unmet ? 'known gap' : 'FAIL', detail: e.message.split('\n')[0] };
   } finally {
     await picture.screenshot({ path: `${OUT}/${story.id}.png` }).catch(() => {});

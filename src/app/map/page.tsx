@@ -431,6 +431,13 @@ export default function MapPage() {
       }
     }
 
+    // The label under a still pointer was read before this recolouring.
+    setHovered((h) => {
+      if (!h) return h;
+      const { score, coverage } = compositeScore(scores[h.feature.code], weights);
+      return { ...h, weighted: score === null ? null : { score, coverage } };
+    });
+
     const stats = {
       total: features.length,
       scored,
@@ -640,7 +647,10 @@ export default function MapPage() {
       const feature = e.features?.[0];
       if (!feature) return;
       setHovered(null);
-      setSelectedCommune(feature.properties as GeoFeatureProperties);
+      // Identity only. The criterion fields belong to the layer clicked, and the
+      // panel stays open when another criterion is chosen.
+      const { code, nom, level, population } = feature.properties as GeoFeatureProperties;
+      setSelectedCommune({ code, nom, level, population });
     });
 
     mapInstance.on('error', (e) => {
