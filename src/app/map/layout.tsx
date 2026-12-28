@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useCallback, useEffect, createContext, useContext, Suspense, ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { Map } from 'maplibre-gl';
 import type { Criterion } from '@/types/criteria';
+import type { GeoFeatureProperties } from '@/types/geo';
 import { useCriteria } from '@/lib/criteria';
 import { Header, Sidebar } from '@/components/Layout';
 import { DebugProvider } from '@/lib/debug/DebugContext';
@@ -43,7 +44,17 @@ interface MapContextType {
   weights: Record<string, number>;
   setWeight: (criterionId: string, weight: number) => void;
   resetWeights: () => void;
+  /** The commune whose profile is open on /map, mirrored in the address. */
+  selectedCommune: GeoFeatureProperties | null;
+  setSelectedCommune: (commune: GeoFeatureProperties | null) => void;
 }
+
+/**
+ * The address of a commune: /map/commune/<INSEE code>. Together with the
+ * weights in the query string it makes one link that carries a whole find —
+ * the weighting, the commune and its open profile.
+ */
+const COMMUNE_PATH = /^\/map\/commune\/(\w+)$/;
 
 /**
  * Weights live in the URL, not in a database.
@@ -113,8 +124,14 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
   const [weights, setWeights] = useState<Record<string, number>>(() =>
     parseWeights(searchParams.get('w'))
   );
+  const pathname = usePathname();
+  const [selectedCommune, setSelectedCommune] = useState<GeoFeatureProperties | null>(() => {
+    const code = COMMUNE_PATH.exec(pathname)?.[1];
+    // The address holds only the code; the detail panel fetches the rest.
+    return code ? { code, nom: '', level: 'commune' } : null;
+  });
 
-  // Mirror mode/weights back into the URL. replaceState rather than push: a
+  // Mirror mode, weights and commune back into the URL. replaceState rather than push: a
   // slider drag would otherwise bury the back button under dozens of entries.
   // Written directly rather than via router.replace to avoid re-running the
   // App Router's navigation for what is only a bookmarkable-state update.
@@ -128,13 +145,14 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     if (serialized) params.set('w', serialized);
     else params.delete('w');
 
+    const current = window.location.pathname;
+    const path = selectedCommune
+      ? `/map/commune/${selectedCommune.code}`
+      : COMMUNE_PATH.test(current) ? '/map' : current;
+
     const query = params.toString();
-    window.history.replaceState(
-      null,
-      '',
-      query ? `${window.location.pathname}?${query}` : window.location.pathname
-    );
-  }, [mode, weights]);
+    window.history.replaceState(null, '', query ? `${path}?${query}` : path);
+  }, [mode, weights, selectedCommune]);
 
   const setWeight = useCallback((criterionId: string, weight: number) => {
     setWeights((prev) => {
@@ -178,6 +196,8 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     weights,
     setWeight,
     resetWeights,
+    selectedCommune,
+    setSelectedCommune,
   };
 
   return (

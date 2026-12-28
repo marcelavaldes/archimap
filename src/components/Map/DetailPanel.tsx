@@ -22,6 +22,9 @@ interface CommuneData {
   }>;
 }
 
+/** Width in pixels on anything wider than a phone (max-w-md). */
+export const DETAIL_PANEL_WIDTH = 448;
+
 interface DetailPanelProps {
   feature: GeoFeatureProperties | null;
   onClose: () => void;
@@ -45,6 +48,8 @@ export function DetailPanel({
   // Tracks which commune code the last fetch settled for, so "loading" can be
   // derived instead of set synchronously at the top of the effect below.
   const [loadedCode, setLoadedCode] = useState<string | null>(null);
+  // The commune whose last request broke, which says nothing about whether it exists.
+  const [failedCode, setFailedCode] = useState<string | null>(null);
 
   // Fetch full commune data when a commune is selected
   useEffect(() => {
@@ -58,15 +63,22 @@ export function DetailPanel({
     let cancelled = false;
 
     fetch(`/api/commune/${code}`)
-      .then(res => res.json())
+      .then(res => {
+        // 404 is an answer: no such commune. Any other error is not one.
+        if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(data => {
         if (cancelled) return;
+        setFailedCode(null);
         if (!data.error) {
           setCommuneData(data);
         }
       })
       .catch(error => {
-        if (!cancelled) console.error(error);
+        if (cancelled) return;
+        console.error(error);
+        setFailedCode(code);
       })
       .finally(() => {
         if (!cancelled) setLoadedCode(code);
@@ -110,6 +122,10 @@ export function DetailPanel({
   };
 
   // Build radar scores from fetched data
+  // Opened from a link, the commune comes as a code only.
+  const missingName = failedCode === feature.code ? 'Profil indisponible' : 'Commune introuvable';
+  const name = feature.nom || activeCommuneData?.nom || (loading ? 'Chargement…' : missingName);
+
   const radarScores = activeCommuneData ? buildRadarScores(activeCommuneData.criteria, criteria ?? undefined) : [];
 
   const weighted = activeCommuneData && weights
@@ -139,7 +155,7 @@ export function DetailPanel({
         {/* Header */}
         <div className="sticky top-0 bg-background border-b border-border px-6 py-4 flex items-start justify-between">
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-semibold truncate">{feature.nom}</h2>
+            <h2 className="text-xl font-semibold truncate">{name}</h2>
             <p className="text-sm text-muted-foreground mt-1">
               {levelLabels[feature.level] || feature.level}
               {activeCommuneData?.departement && ` • ${activeCommuneData.departement.nom}`}

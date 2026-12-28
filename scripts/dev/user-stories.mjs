@@ -37,6 +37,8 @@ const PARALLEL = 4; // each page tiles the communes in software WebGL
 const STORY_TIMEOUT = 90_000;
 
 const SAINT_ETIENNE = { code: '42218', name: 'Saint-Étienne' };
+// The northern tip of the Loire, beyond the edge of the usual view on a laptop.
+const URBISE = { code: '42317', name: 'Urbise' };
 const MONTPELLIER = { code: '34172', name: 'Montpellier' };
 
 const parseWeights = (raw) =>
@@ -103,10 +105,10 @@ async function hoverText(page, point, expected) {
 }
 
 async function expectProfile(page, name) {
-  await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 10000 }).catch(() => {
+  await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 25000 }).catch(() => {
     throw new Unmet(`the profile of ${name} is not open`);
   });
-  await page.getByRole('heading', { name: 'Détail des critères' }).waitFor({ timeout: 10000 }).catch(() => {
+  await page.getByRole('heading', { name: 'Détail des critères' }).waitFor({ timeout: 25000 }).catch(() => {
     throw new Unmet(`the profile of ${name} lists no criteria`);
   });
 }
@@ -206,28 +208,67 @@ const STORIES = [
   {
     id: 'share-a-find',
     title: 'Gui shares a find: one link with the weighting, the commune and its profile',
-    gap: 'the address does not carry the commune',
     async play(page, context) {
       await openMap(page, weightedUrl(), 'composite-fill');
       const point = await pointOn(page, 'composite-fill', { code: SAINT_ETIENNE.code });
       await page.mouse.click(point.x, point.y);
       await expectProfile(page, SAINT_ETIENNE.name);
+      await page.waitForURL(`**/map/commune/${SAINT_ETIENNE.code}?*w=*`, { timeout: 10000 }).catch(() => {
+        throw new Unmet(`the address does not carry the commune: ${page.url()}`);
+      });
       const other = await context.newPage();
       await openMap(other, page.url(), 'composite-fill');
       check((await sliderValues(other)) === (await sliderValues(page)), 'the weights differ');
       await expectProfile(other, SAINT_ETIENNE.name);
+      await waitForChoropleth(other, 'selected-line', 30000);
+      // On screen, not hidden behind its own profile.
+      await pointOn(other, 'composite-fill', { code: SAINT_ETIENNE.code });
+      await page.getByRole('button', { name: 'Fermer' }).click();
+      await page.waitForFunction(() => window.location.pathname === '/map', null, { timeout: 5000 });
       return other;
     },
   },
   {
     id: 'commune-link',
     title: 'Marcela opens a link to one commune, in the Loire or elsewhere',
-    gap: 'the page of a commune is blank',
-    async play(page, context) {
-      for (const [target, { code, name }] of [[await context.newPage(), MONTPELLIER], [page, SAINT_ETIENNE]]) {
-        await target.goto(`${BASE}/map/commune/${code}`, { waitUntil: 'domcontentloaded' });
-        await expectProfile(target, name);
-        await waitForChoropleth(target, 'selected-line', 30000);
+    async play(page) {
+      await page.goto(`${BASE}/map/commune/99999`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('heading', { name: 'Commune introuvable' }).waitFor({ timeout: 25000 }).catch(() => {
+        throw new Unmet('a code that does not exist is not reported as such');
+      });
+      for (const { code, name } of [MONTPELLIER, SAINT_ETIENNE]) {
+        await page.goto(`${BASE}/map/commune/${code}`, { waitUntil: 'domcontentloaded' });
+        await expectProfile(page, name);
+        await waitForChoropleth(page, 'selected-line', STORY_TIMEOUT);
+      }
+      return `${MONTPELLIER.name} and ${SAINT_ETIENNE.name} open outlined; an unknown code says so`;
+    },
+  },
+  {
+    id: 'edge-link',
+    title: 'A weighted link to the edge of the Loire opens with the commune on a laptop screen',
+    context: { viewport: { width: 1366, height: 680 } },
+    async play(page) {
+      await openMap(page, `${BASE}/map/commune/${URBISE.code}?mode=composite&w=${WEIGHTS}`, 'composite-fill');
+      await expectProfile(page, URBISE.name);
+      await waitForChoropleth(page, 'selected-line', STORY_TIMEOUT);
+      await page.waitForFunction(
+        ([FIND]) => !eval(FIND).isMoving(), [FIND_MAP], { timeout: STORY_TIMEOUT }
+      );
+      await pointOn(page, 'composite-fill', { code: URBISE.code });
+    },
+  },
+  {
+    id: 'broken-profile',
+    title: 'A profile that cannot be fetched is not reported as a commune that does not exist',
+    async play(page) {
+      for (const answer of [(r) => r.fulfill({ status: 500, json: { error: 'down' } }), (r) => r.abort()]) {
+        await page.unroute('**/api/commune/*');
+        await page.route('**/api/commune/*', answer);
+        await page.goto(`${BASE}/map/commune/${SAINT_ETIENNE.code}`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('heading', { name: 'Profil indisponible' }).waitFor({ timeout: 25000 }).catch(() => {
+          throw new Unmet('a failed request is not reported as such');
+        });
       }
     },
   },

@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
-import { MapView } from '@/components/Map/MapView';
+import MapPage from '@/app/map/page';
+import { isFixtureMode } from '@/lib/fixture';
 import { createClient } from '@/lib/supabase/server';
 
 interface PageProps {
@@ -7,6 +8,9 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  // No database to name the commune from; the page itself reads the fixture.
+  if (isFixtureMode()) return { title: 'ArchiMap' };
+
   const { insee } = await params;
   const supabase = await createClient();
 
@@ -40,7 +44,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+/**
+ * The main map, opened on one commune. MapLayout reads the commune from this
+ * address, so the same link also carries a weighting: ?mode=composite&w=…
+ */
 export default function CommunePage() {
-  // For now, just show the basic map - deep linking will be added later
-  return <MapView />;
+  return <MapPage />;
 }

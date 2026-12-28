@@ -9,7 +9,7 @@ import type { GeoFeatureProperties } from '@/types/geo';
 import { DEMO_REGION } from '@/lib/map/region';
 import { useDebug } from '@/lib/debug/DebugContext';
 import { DemoBanner } from '@/components/Map/DemoBanner';
-import { DetailPanel } from '@/components/Map/DetailPanel';
+import { DetailPanel, DETAIL_PANEL_WIDTH } from '@/components/Map/DetailPanel';
 import { Tooltip, type WeightedScore } from '@/components/Map/Tooltip';
 
 // The demo's scope. Single source of truth in src/lib/map/region.ts — the
@@ -22,6 +22,26 @@ const MANAGED_SOURCES = ['communes', 'regions', 'composite'];
 
 /** The layers that draw communes, one per mode. Only one exists at a time. */
 const COMMUNE_LAYERS = ['communes-fill', 'composite-fill'];
+
+/** INSEE codes start with the département: two characters, three overseas. */
+const departementOf = (commune: string) => commune.slice(0, commune.startsWith('97') ? 3 : 2);
+
+/** Every [lng, lat] of a geometry, however deeply its rings are nested. */
+function eachPosition(coordinates: unknown, visit: (position: [number, number]) => void) {
+  if (!Array.isArray(coordinates)) return;
+  if (typeof coordinates[0] === 'number') visit(coordinates as [number, number]);
+  else coordinates.forEach((nested) => eachPosition(nested, visit));
+}
+
+/** Whether all of `bounds` shows, in the part of the map the profile leaves free. */
+function isInView(mapInstance: maplibregl.Map, bounds: maplibregl.LngLatBounds): boolean {
+  const { clientWidth, clientHeight } = mapInstance.getContainer();
+  const right = clientWidth - (mapInstance.getPadding().right ?? 0);
+  return [bounds.getSouthWest(), bounds.getNorthEast()].every((corner) => {
+    const { x, y } = mapInstance.project(corner);
+    return x >= 0 && x <= right && y >= 0 && y <= clientHeight;
+  });
+}
 
 interface HoveredCommune {
   feature: GeoFeatureProperties;
@@ -55,7 +75,9 @@ export default function MapPage() {
   }, [log, updateDataQuality]);
 
   // Get criterion and criteria from context
-  const { selectedCriterion, setMap, criteria, mode, weights } = useMapContext();
+  const {
+    selectedCriterion, setMap, criteria, mode, weights, selectedCommune, setSelectedCommune,
+  } = useMapContext();
 
   // Composite mode caches. Geometry is the expensive payload and never varies
   // with weights, so it is fetched once; scores for every criterion are small
@@ -68,8 +90,44 @@ export default function MapPage() {
   const [compositeStats, setCompositeStats] = useState<CompositeStats | null>(null);
 
   const [hovered, setHovered] = useState<HoveredCommune | null>(null);
-  const [selectedCommune, setSelectedCommune] = useState<GeoFeatureProperties | null>(null);
-  const closeDetail = useCallback(() => setSelectedCommune(null), []);
+  const closeDetail = useCallback(() => setSelectedCommune(null), [setSelectedCommune]);
+
+  // Set when the page was opened on a link to a commune that the first layer
+  // will not show: another département than the demo's, or no layer of communes
+  // at all. The camera then goes to that commune instead of the usual view.
+  const [linkedCommune] = useState(() => {
+    const code = selectedCommune?.code;
+    if (!code) return null;
+    return mode === 'composite' && DEMO_DEPARTEMENTS.includes(departementOf(code)) ? null : code;
+  });
+  const isFirstView = useRef(true);
+
+  // The usual view does not hold the whole Loire on a laptop screen. When the
+  // page was opened on a commune beyond its edge, move there, at the same zoom.
+  // The outline and the first view arrive in either order: the later one acts.
+  const [openedOn] = useState(selectedCommune?.code);
+  const openedOnShown = useRef(false);
+  const openedOnBounds = useRef<maplibregl.LngLatBounds | null>(null);
+  const revealOpenedOn = useCallback((mapInstance: maplibregl.Map) => {
+    const bounds = openedOnBounds.current;
+    if (!bounds || isFirstView.current) return;
+    openedOnBounds.current = null; // once: afterwards the camera is the user's
+    const reveal = () => {
+      if (!isInView(mapInstance, bounds)) mapInstance.easeTo({ center: bounds.getCenter(), duration: 500 });
+    };
+    if (mapInstance.isMoving()) mapInstance.once('moveend', reveal);
+    else reveal();
+  }, []);
+  const showView = useCallback((mapInstance: maplibregl.Map, center: [number, number], zoom: number) => {
+    const keepsLinkedCommune = isFirstView.current && linkedCommune !== null;
+    isFirstView.current = false;
+    if (!keepsLinkedCommune) {
+      mapInstance.flyTo({ center, zoom, duration: 1000 });
+      revealOpenedOn(mapInstance);
+    }
+    // The layer just added would otherwise cover the outline of the selection.
+    if (mapInstance.getLayer('selected-line')) mapInstance.moveLayer('selected-line');
+  }, [linkedCommune, revealOpenedOn]);
 
   // Guards against out-of-order loads, the same hazard fixed in 39412ff for
   // commune fetches: mode/criteria can change while a multi-département load is
@@ -273,11 +331,7 @@ export default function MapPage() {
         },
       });
 
-      mapInstance.flyTo({
-        center: DEMO_REGION.center,
-        zoom: DEMO_REGION.zoom,
-        duration: 1000,
-      });
+      showView(mapInstance, DEMO_REGION.center, DEMO_REGION.zoom);
 
       setStatus(`${allFeatures.length} communes (${withScore} avec données) - ${criteria[criterionId].name}`);
       logRef.current('DATA', 'success', `Layer loaded in ${loadDuration.toFixed(0)}ms`, {
@@ -310,7 +364,8 @@ export default function MapPage() {
           source: 'regions',
           paint: {
             'fill-color': '#2196F3',
-            'fill-opacity': 0.6,
+            // Fades as you zoom in, where a flat blue would only hide the place.
+            'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 9, 0.1],
           },
         });
 
@@ -326,11 +381,7 @@ export default function MapPage() {
         });
 
         // Reset view to France
-        mapInstance.flyTo({
-          center: [2.5, 46.5],
-          zoom: 5,
-          duration: 1000,
-        });
+        showView(mapInstance, [2.5, 46.5], 5);
 
         const loadDuration = performance.now() - loadStart;
         setStatus(`${geojson.features?.length || 0} régions`);
@@ -339,7 +390,7 @@ export default function MapPage() {
         logRef.current('ERROR', 'error', `Failed to load regions`, { error: String(e) });
       }
     }
-  }, [buildFillColor, criteria, removeManagedLayers]);
+  }, [buildFillColor, criteria, removeManagedLayers, showView]);
 
   /**
    * Recolour from the current weights. Pure client-side: reads the cached
@@ -537,10 +588,10 @@ export default function MapPage() {
       paint: { 'line-color': '#000', 'line-width': 0.5, 'line-opacity': 0.25 },
     });
 
-    mapInstance.flyTo({ center: DEMO_REGION.center, zoom: DEMO_REGION.zoom, duration: 1000 });
+    showView(mapInstance, DEMO_REGION.center, DEMO_REGION.zoom);
 
     applyWeightsRef.current();
-  }, [criteria, removeManagedLayers]);
+  }, [criteria, removeManagedLayers, showView]);
 
   // Initialize map (only once)
   useEffect(() => {
@@ -639,6 +690,65 @@ export default function MapPage() {
     if (!isMapReady || mode !== 'composite') return;
     applyWeights();
   }, [isMapReady, mode, weights, applyWeights]);
+
+  // Make room for the profile, so the commune it describes is not behind it.
+  // The padding stays on the map, and every later camera move respects it.
+  const isProfileOpen = selectedCommune !== null;
+  useEffect(() => {
+    const mapInstance = map.current;
+    if (!isMapReady || !mapInstance) return;
+    const isWide = mapInstance.getContainer().clientWidth > 2 * DETAIL_PANEL_WIDTH;
+    const right = isProfileOpen && isWide ? DETAIL_PANEL_WIDTH : 0;
+    if (mapInstance.getPadding().right === right) return;
+    const padding = { top: 0, bottom: 0, left: 0, right };
+    // At once on opening: an animation would be cut short by the first view's.
+    if (isFirstView.current) mapInstance.setPadding(padding);
+    else mapInstance.easeTo({ padding, duration: 300 });
+  }, [isMapReady, isProfileOpen]);
+
+  // Outline the commune whose profile is open. Its shape is fetched rather than
+  // read off the layer on screen: a link can point to a commune that no layer
+  // draws, anywhere in France.
+  const selectedCode = selectedCommune?.code;
+  useEffect(() => {
+    const mapInstance = map.current;
+    if (!isMapReady || !mapInstance || !selectedCode) return;
+    let cancelled = false;
+
+    fetch(`/api/geo/communes?parent=${departementOf(selectedCode)}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((geojson: GeoJSON.FeatureCollection) => {
+        const feature = geojson.features?.find((f) => f.properties?.code === selectedCode);
+        if (cancelled || !feature) return;
+        mapInstance.addSource('selected', { type: 'geojson', data: feature });
+        mapInstance.addLayer({
+          id: 'selected-line',
+          type: 'line',
+          source: 'selected',
+          paint: { 'line-color': '#111827', 'line-width': 3 },
+        });
+        if (selectedCode !== openedOn) return;
+        const bounds = new maplibregl.LngLatBounds();
+        eachPosition((feature.geometry as GeoJSON.Polygon).coordinates, (p) => bounds.extend(p));
+        if (selectedCode === linkedCommune) {
+          const padding = Math.min(80, mapInstance.getContainer().clientWidth / 4);
+          mapInstance.fitBounds(bounds, { padding, maxZoom: 11, duration: 1000 });
+        } else if (!openedOnShown.current) {
+          openedOnShown.current = true;
+          openedOnBounds.current = bounds;
+          revealOpenedOn(mapInstance);
+        }
+      })
+      .catch((e) => logRef.current('ERROR', 'error', `Failed to outline ${selectedCode}`, { error: String(e) }));
+
+    return () => {
+      cancelled = true;
+      openedOnBounds.current = null;
+      if (map.current !== mapInstance) return; // the map itself is gone
+      if (mapInstance.getLayer('selected-line')) mapInstance.removeLayer('selected-line');
+      if (mapInstance.getSource('selected')) mapInstance.removeSource('selected');
+    };
+  }, [isMapReady, selectedCode, linkedCommune, openedOn, revealOpenedOn]);
 
   const buildTime = process.env.NEXT_PUBLIC_BUILD_TIME
     ? new Date(process.env.NEXT_PUBLIC_BUILD_TIME).toLocaleString('fr-FR', { timeZone: 'UTC' })

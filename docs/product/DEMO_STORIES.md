@@ -25,14 +25,16 @@ them try the same stories by hand, and does not replace it.
 | **cheap-homes** · Gui looks for the cheapest homes in the Loire | Pointing at a commune gives its price; a grey commune says it has none |
 | **our-weighting** · They weigh what matters to them and the map recolours | The colour of a commune is the weighted average of its scores, and follows the sliders |
 | **name-a-place** · Gui points at a colour to learn which commune it is | Pointing gives the name and score; a click opens the full profile beside the map |
+| **share-a-find** · Gui shares a find: one link with the weighting, the commune and its profile | The other person sees the same weights, the same commune outlined, and its profile open |
+| **commune-link** · Marcela opens a link to one commune, in the Loire or elsewhere | `/map/commune/<code>` shows the place, outlined, with its profile. Montpellier needs the database: the offline sample data knows only the Loire |
+| **edge-link** · A weighted link to the edge of the Loire is opened on a laptop | The commune is on screen, not beyond the edge of the map |
+| **broken-profile** · A link is opened while the profile cannot be fetched | The panel says `Profil indisponible`, not that the commune does not exist |
 | **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
 
 ## Known gaps, in the order they should be closed
 
 | Story | What is missing |
 |---|---|
-| **share-a-find** · Gui shares a find: one link with the weighting, the commune and its profile | The address does not carry the commune |
-| **commune-link** · Marcela opens a link to one commune, in the Loire or elsewhere | `/map/commune/<code>` is blank |
 | **search** · Marcela types a town's name to see how it scores | The search box is a placeholder, and `/api/search` does not find "saint etienne" for Saint-Étienne |
 | **phone** · Marcela opens the link on her phone | The side panel leaves about 100 of 390 pixels to the map |
 | **beyond-the-loire** · Gui looks at another area, such as Montpellier | The map only draws the scope in `src/lib/map/region.ts` |
