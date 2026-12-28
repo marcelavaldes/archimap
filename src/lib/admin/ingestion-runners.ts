@@ -1936,7 +1936,8 @@ const STATION_MAX_KM = 100;
  * (Point d'Accès National, 200,000 positions) 99 % of communes are within 12 km
  * of one, so it would tell no two places apart. For stations it is 66 %.
  *
- * It says nothing of how often trains call.
+ * It says nothing of how often trains call. The list also holds places that were a
+ * station or will be one, by its own definition, and no field tells them apart.
  */
 async function ingestStationDistance(log: LogFn): Promise<IngestionResult> {
   const CRITERION_ID = 'stationDistance';

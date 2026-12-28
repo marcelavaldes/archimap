@@ -86,7 +86,10 @@ wget https://www.data.gouv.fr/[department-specific-url]
 [Gares de voyageurs du réseau ferré national](https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1)
 (SNCF Gares & Connexions, ODbL, about 2,800 stations) and measures in a straight line from the town
 hall. Corsica and overseas have no value: their railways are not in the list. The distance says
-nothing of how often trains call.
+nothing of how often trains call. By
+[its own definition](https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1) the list also holds
+places that were a station or will be one, with no field to tell them apart, so the nearest may have
+no train today.
 
 Distance to any stop was considered and dropped. In the national
 [list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are
