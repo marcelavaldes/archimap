@@ -228,6 +228,20 @@ const STORIES = [
     },
   },
   {
+    id: 'broken-profile',
+    title: 'A profile that cannot be fetched is not reported as a commune that does not exist',
+    async play(page) {
+      for (const answer of [(r) => r.fulfill({ status: 500, json: { error: 'down' } }), (r) => r.abort()]) {
+        await page.unroute('**/api/commune/*');
+        await page.route('**/api/commune/*', answer);
+        await page.goto(`${BASE}/map/commune/${SAINT_ETIENNE.code}`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('heading', { name: 'Profil indisponible' }).waitFor({ timeout: 25000 }).catch(() => {
+          throw new Unmet('a failed request is not reported as such');
+        });
+      }
+    },
+  },
+  {
     id: 'search',
     title: "Marcela types a town's name to see how it scores",
     gap: 'the search box is a placeholder',
