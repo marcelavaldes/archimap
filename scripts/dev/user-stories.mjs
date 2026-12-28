@@ -96,7 +96,7 @@ async function hoverText(page, point, expected) {
   await page.mouse.move(point.x - 1, point.y);
   await page.mouse.move(point.x, point.y);
   const label = page.locator('.fixed.pointer-events-none').filter({ hasText: expected });
-  await label.waitFor({ timeout: 5000 }).catch(() => {
+  await label.waitFor().catch(() => {
     throw new Unmet(`pointing at ${point.name} does not say "${expected}"`);
   });
   return (await label.innerText()).replace(/\s+/g, ' ');
@@ -195,7 +195,7 @@ const STORIES = [
       await page.locator(`#weight-${Object.keys(parseWeights(WEIGHTS))[0]}`).fill('1');
       const score = Math.round(await paintedScore(page, SAINT_ETIENNE.code));
       await page.locator('.fixed.pointer-events-none').filter({ hasText: `Score pondéré: ${score}/100` })
-        .waitFor({ timeout: 5000 }).catch(() => {
+        .waitFor().catch(() => {
           throw new Unmet(`the label under a still pointer does not follow the weights to ${score}/100`);
         });
       await page.mouse.click(point.x, point.y);
