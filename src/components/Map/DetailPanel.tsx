@@ -228,7 +228,7 @@ export function DetailPanel({
           )}
 
           {/* Selected Criterion Section */}
-          {criterionId && criteria?.[criterionId] && (
+          {criterionId && criteria?.[criterionId] && (!loading || feature.criterionValue !== undefined) && (
             <section>
               <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                 {criteria[criterionId].name}

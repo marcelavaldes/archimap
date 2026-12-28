@@ -143,6 +143,14 @@ const STORIES = [
       const priced = await hoverText(page, await pointOn(page, 'communes-fill', { code: SAINT_ETIENNE.code }), '€/m²');
       const grey = await pointOn(page, 'communes-fill', { unscored: true });
       await hoverText(page, grey, 'pas de donnée');
+      // Its profile, opened under another criterion, must not lend that one's value to the price.
+      await pickCriterion(page, 'Qualité de Vie', 'Taux de criminalité');
+      const same = await pointOn(page, 'communes-fill', { code: grey.code });
+      await page.mouse.click(same.x, same.y);
+      await expectProfile(page, grey.name);
+      await pickCriterion(page, 'Coût de la Vie', 'Prix immobilier');
+      const price = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Prix immobilier' }) });
+      check((await price.innerText()).includes('Données non disponibles'), `the profile of ${grey.name} gives a price it does not have`);
       return `${priced}; ${grey.name} says it has no price`;
     },
   },

@@ -589,7 +589,10 @@ export default function MapPage() {
       const feature = e.features?.[0];
       if (!feature) return;
       setHovered(null);
-      setSelectedCommune(feature.properties as GeoFeatureProperties);
+      // Identity only. The criterion fields belong to the layer clicked, and the
+      // panel stays open when another criterion is chosen.
+      const { code, nom, level, population } = feature.properties as GeoFeatureProperties;
+      setSelectedCommune({ code, nom, level, population });
     });
 
     mapInstance.on('error', (e) => {
