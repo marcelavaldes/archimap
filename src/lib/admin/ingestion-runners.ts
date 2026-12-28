@@ -848,16 +848,17 @@ async function loadSummerStations(log: LogFn): Promise<{ stations: SummerStation
  * Days at 30 °C or more per summer, averaged over the last five summers, at the
  * town hall.
  *
- * WHY STATIONS AND NOT THE SAFRAN GRID the other two climate criteria use. The
+ * WHY STATIONS AND NOT THE SAFRAN GRID that temperature and rainfall use. The
  * grid smooths afternoons: against 1,814 stations with complete summers in 2025
  * and 2026 it missed 11.7 days a summer on average, nearly always too few, and
  * in hilly country the figure depended on which 8 km cell a commune fell in
  * (Saint-Étienne: 17 days or 26).
  *
- * HOW GOOD THIS IS, checked 2026-12-28 by predicting each of 1,893 stations from
- * its neighbours with hotDaysAt(), over 2022-2026: 3.8 days off on average, 9 in
+ * HOW GOOD THIS IS, checked 2026-12-28 by predicting 1,776 stations from their
+ * neighbours with hotDaysAt(), over 2022-2026 (of 1,893, less those south of the
+ * equator and four with no neighbour within 60 km): 3.8 days off on average, 9 in
  * 10 within 8.2, no bias, and nearly the same order as the thermometers give
- * (rank correlation 0.95). Without the altitude correction the error doubles.
+ * (rank correlation 0.95). Without the altitude correction the error nearly doubles.
  *
  * What it does not see: stations stand on grass away from buildings, so the
  * centre of a large city is hotter than this says.
