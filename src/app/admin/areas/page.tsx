@@ -41,7 +41,8 @@ export default function AreasPage() {
   const [held, setHeld] = useState(NO_COMMUNES);
   const [names, setNames] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
-  const [isCounting, setIsCounting] = useState(false);
+  /** The selection that `held` and `problem` describe. */
+  const [counted, setCounted] = useState<AreaSelection | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -78,16 +79,16 @@ export default function AreasPage() {
 
   // The database says what the selection holds; the page never guesses.
   const { selection } = draft;
+  const isCounting = counted !== selection; // from the click on, not from the request
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       if (isEmpty(selection)) {
         setHeld(NO_COMMUNES);
         setProblem(null);
-        setIsCounting(false);
+        setCounted(selection);
         return;
       }
-      setIsCounting(true);
       try {
         const preview = await adminFetch<{
           problem: string | null; communes: GeoJSON.FeatureCollection | null; names: Record<string, string>;
@@ -102,7 +103,7 @@ export default function AreasPage() {
       } catch (e) {
         if (!cancelled) setProblem(errorMessage(e));
       } finally {
-        if (!cancelled) setIsCounting(false);
+        if (!cancelled) setCounted(selection);
       }
     }, 150);
     return () => {

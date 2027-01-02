@@ -409,6 +409,28 @@ const STORIES = [
     },
   },
   {
+    id: 'admin-areas-click',
+    title: 'Gui clicks a commune before the area is counted again, and it is not taken the wrong way',
+    needs: 'ADMIN_PASSWORD',
+    async play(page) {
+      await openAreaEditor(page);
+      await showCommunes(page);
+      const point = await pointOn(page, 'communes-fill', { code: SAINT_ETIENNE.code });
+      // Once the département is taken out, the area no longer holds the commune:
+      // leaving it out is the opposite of what the click asks for.
+      await page.evaluate(async ({ x, y }) => {
+        document.querySelector('[aria-label="Retirer Loire"]').click();
+        await new Promise((r) => setTimeout(r, 50)); // as fast as a hand gets, and before the count starts
+        const canvas = document.elementFromPoint(x, y);
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+          canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0 }));
+        }
+      }, point);
+      await page.waitForTimeout(1500);
+      check((await page.getByText('Communes retirées').count()) === 0, 'the click left out a commune the area does not hold');
+    },
+  },
+  {
     id: 'admin-areas-pan',
     title: 'Gui moves the map before the outlines have come, and gets those of the new view',
     needs: 'ADMIN_PASSWORD',
