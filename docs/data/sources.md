@@ -99,6 +99,17 @@ irrigate under « crise ».
 
 ---
 
+## Employment zones
+
+`db/load-zones.ts` reads INSEE's [zones d'emploi 2020](https://www.insee.fr/fr/information/4652957), in
+their composition on 1 January 2026: 306 zones, each an area where most of the people who live there also
+work. They are the building blocks of the map's areas and score nothing. Two zones count as neighbours when
+their communes share a border point in Etalab's 2026 contours. The 139 entries of those contours that INSEE puts
+in no zone, such as the arrondissements of Paris, Lyon and Marseille, can only be added to an area one by one
+or with their département.
+
+---
+
 ## Railway stations
 
 `stationDistance` reads

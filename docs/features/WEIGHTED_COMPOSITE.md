@@ -101,6 +101,6 @@ commune fetches.
 
 ## Known bounds
 
-Both modes draw one area at a time, chosen among `MAP_AREAS` in `src/lib/map/region.ts` (the offline
+Both modes draw one area at a time, chosen among the rows of `map_areas` (the offline
 sample data holds the Loire alone). That is a pre-existing architectural
 limit (the current design cannot serve all of France), untouched by this feature.

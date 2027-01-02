@@ -26,6 +26,8 @@ docker compose up -d --build         # database, migrations, PostgREST, app
 # fails the command instead of psql reading an empty input and exiting 0.
 ( set -o pipefail; bun run db/load-geography.ts \
   | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1 )
+( set -o pipefail; bun run db/load-zones.ts \
+  | docker compose exec -T db psql -U postgres -d archimap -X -q -v ON_ERROR_STOP=1 )
 set -a; . ./.env; set +a
 POSTGREST_URL=http://127.0.0.1:3001 POSTGREST_SERVICE_JWT=$ARCHIMAP_SERVICE_JWT \
   bun run db/ingest.ts --all
@@ -62,6 +64,7 @@ would otherwise replace this stack's secret, and every write would fail with
 | `db/bootstrap.sql` | Creates what Supabase provided and the migrations assume: the `extensions` schema and the roles `anon`, `authenticated` (SELECT only), `service_role` (BYPASSRLS) and `authenticator` (PostgREST's login). |
 | `db/migrate.sh` | Applies `supabase/migrations/*.sql` in order, each in a transaction, recorded in `public.schema_migrations` so a rerun skips them. |
 | `db/load-geography.ts` | Emits SQL that loads all 35,014 communes, 109 départements and 26 regions from Etalab's 2026 contours (100 m), with legal populations from geo.api.gouv.fr. |
+| `db/load-zones.ts` | Emits SQL that loads INSEE's 306 employment zones. Run it after `load-geography.ts`, the same way; until then the map offers only areas made of départements or communes. |
 | `db/ingest.ts` | Runs the criterion runners from a shell; the same runners as `/admin/ingestion`. |
 | `db/mint-service-jwt.sh` | Mints the service-role token from the JWT secret with openssl. |
 | `db/generate-selfhost-env.sh` | Writes `.env` for `compose.yaml`, and refuses to overwrite one. |

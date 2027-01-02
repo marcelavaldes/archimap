@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { isFixtureMode, loadFixture, type FixtureScores } from '@/lib/fixture';
+import { DEMO_REGION, isFixtureMode, loadFixture, type FixtureScores } from '@/lib/fixture';
 
 export const runtime = 'nodejs';
 
 /**
- * GET /api/scores?parent=<dept>&criteria=<id,id,...>
+ * GET /api/scores?area=<id>&criteria=<id,id,...>   (or parent=<dept>)
  *
- * Returns { [communeCode]: { [criterionId]: score } } for one département.
+ * Returns { [communeCode]: { [criterionId]: score } } for one area of the map, or
+ * one département.
  *
  * This exists because the weighted composite needs N criteria per commune,
  * while /api/geo returns exactly one — and re-fetching geometry once per
@@ -26,12 +27,13 @@ const PAGE_SIZE = 1000;
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
-  const parent = searchParams.get('parent');
+  const area = searchParams.get('area');
+  const parent = searchParams.get('parent') ?? (isFixtureMode() && area ? DEMO_REGION.departements[0] : null);
   const criteriaParam = searchParams.get('criteria');
 
-  if (!parent) {
+  if (!parent && !area) {
     return NextResponse.json(
-      { error: 'Missing "parent" (departement code)' },
+      { error: 'Missing "area" or "parent" (departement code)' },
       { status: 400 }
     );
   }
@@ -47,11 +49,22 @@ export async function GET(request: NextRequest) {
 
   // Fixture mode short-circuit — see src/lib/fixture/index.ts.
   if (isFixtureMode()) {
-    return serveFixture(request, parent, criterionIds);
+    return serveFixture(request, parent ?? '', criterionIds);
   }
 
   try {
     const supabase = await createClient();
+
+    if (area) {
+      const { data, error } = await supabase.rpc('get_area_scores', { p_area: area, p_criteria: criterionIds });
+      if (error) {
+        console.error('Scores: area error:', error);
+        return NextResponse.json({ error: 'Failed to fetch scores' }, { status: 500 });
+      }
+      return NextResponse.json(data, {
+        headers: { 'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400' },
+      });
+    }
 
     // 1. Commune codes in this département.
     const codes: string[] = [];

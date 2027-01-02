@@ -322,6 +322,10 @@ const STORIES = [
         await pointOn(page, 'composite-fill', { code });
         check((await paintedScore(page, code)) > 0, `${code} has no weighted score`);
       }
+      check((await drawn(page)).includes('64') && !(await page.evaluate(
+        ([FIND, bayonne]) => eval(FIND).querySourceFeatures('composite').some((f) => f.properties.code === bayonne),
+        [FIND_MAP, '64102']
+      )), 'Pyrénées should have its west without the coast');
       const other = await context.newPage();
       await openMap(other, page.url(), 'composite-fill');
       check((await drawn(other)).includes('65'), 'the link does not open on the same area');

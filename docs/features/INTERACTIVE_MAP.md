@@ -17,10 +17,18 @@ for any commune in France, including those the map does not colour, when the app
 database; the offline sample data (`ARCHIMAP_FIXTURE=1`) knows only the Loire. The criterion picked in the
 single-criterion mode is not in the address.
 
-The map draws one area at a time, chosen with the buttons at its top left: Loire, Mazamet, Limoges or
-Pyrénées (`MAP_AREAS` in `src/lib/map/region.ts`). The choice is in the address as `zone=<id>`. Scores are
-national, so a colour means the same in every area. The offline sample data holds only the Loire and hides
-the buttons.
+The map draws one area at a time, chosen with the buttons at its top left. The choice is in the address as
+`zone=<id>`. Scores are national, so a colour means the same in every area. The offline sample data holds only
+the Loire and hides the buttons.
+
+Areas are rows of the `map_areas` table, edited in the admin page **Zones** (`/admin/areas`). An area is made of
+[employment zones](../data/sources.md#employment-zones), whole départements, and single communes added or left
+out. Every commune of France is scored already, so a new area needs no download: it is on the map as soon as it
+is saved. An area holds at most 5,000 communes. Its id in links never changes, even when it is renamed.
+
+The first ones are the Loire; Limoges and Mazamet, each the employment zone of the town and every zone that
+touches it; and the Pyrénées without the coastal zones of Bayonne, Perpignan and Narbonne. That also leaves out
+the mountains of Pyrénées-Orientales, which are in the zone of Perpignan.
 
 `FranceMap`, now used only by the region and département pages, has the hierarchical navigation described
 below.

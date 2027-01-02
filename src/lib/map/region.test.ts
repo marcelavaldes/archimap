@@ -1,34 +1,32 @@
 import { describe, expect, test } from 'bun:test';
-import { initialArea, zoneInAddress } from './region';
+import { initialArea, zoneInAddress, type MapArea } from './region';
+
+const area = (id: string, holdsCommune = false): MapArea => ({
+  id, label: id, communes: 1, bounds: [0, 0, 1, 1], version: '1', holdsCommune,
+});
+const [loire, limoges, pyrenees] = [area('loire'), area('limoges', true), area('pyrenees')];
+const areas = [loire, limoges, pyrenees];
 
 describe('initialArea', () => {
   test('the address wins, even over the commune it links to', () => {
-    expect(initialArea('pyrenees', '42218').id).toBe('pyrenees');
+    expect(initialArea(areas, 'pyrenees')).toBe(pyrenees);
   });
   test('a link to a commune opens on the area that holds it', () => {
-    expect(initialArea(null, '81163').id).toBe('mazamet');
-    expect(initialArea(null, '87085').id).toBe('limoges');
+    expect(initialArea(areas, null)).toBe(limoges);
+    expect(initialArea(areas, 'deleted-since')).toBe(limoges);
   });
-  test('anything else opens on the Loire', () => {
-    expect(initialArea(null).id).toBe('loire');
-    expect(initialArea('atlantis', '75056').id).toBe('loire');
-    expect(initialArea(null, '97411').id).toBe('loire');
+  test('anything else opens on the first', () => {
+    expect(initialArea([loire, pyrenees], 'atlantis')).toBe(loire);
+    expect(initialArea([], null)).toBeUndefined();
   });
 });
 
 describe('zoneInAddress', () => {
-  const limoges = initialArea(null, '87085');
-
-  test('a commune link that opens on the right area needs no zone', () => {
-    expect(zoneInAddress(limoges, false, '87085')).toBeNull();
-    expect(zoneInAddress(initialArea(null), false)).toBeNull();
+  test('the first area needs no zone, unless someone chose it', () => {
+    expect(zoneInAddress(areas, loire, false)).toBeNull();
+    expect(zoneInAddress(areas, loire, true)).toBe('loire');
   });
-  test('closing the commune, or opening one from elsewhere, keeps the area', () => {
-    expect(zoneInAddress(limoges, false)).toBe('limoges');
-    expect(zoneInAddress(initialArea(null, '64445'), false, '11069')).toBe('pyrenees');
-  });
-  test('a chosen area is always written, the default one too', () => {
-    expect(zoneInAddress(initialArea(null), true)).toBe('loire');
-    expect(zoneInAddress(limoges, true, '87085')).toBe('limoges');
+  test('any other is written, so that closing a profile does not lose it', () => {
+    expect(zoneInAddress(areas, limoges, false)).toBe('limoges');
   });
 });
