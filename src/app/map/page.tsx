@@ -6,25 +6,18 @@ import { useMapContext } from './layout';
 import { generateColorStops, compositeColorStops, compositeGradientCss } from '@/lib/map/colors';
 import { compositeScore } from '@/lib/map/composite';
 import type { GeoFeatureProperties } from '@/types/geo';
-import { DEMO_REGION } from '@/lib/map/region';
+import { departementOf } from '@/lib/map/region';
 import { useDebug } from '@/lib/debug/DebugContext';
+import { AreaPicker } from '@/components/Map/AreaPicker';
 import { DemoBanner } from '@/components/Map/DemoBanner';
 import { DetailPanel, DETAIL_PANEL_WIDTH } from '@/components/Map/DetailPanel';
 import { Tooltip, type WeightedScore } from '@/components/Map/Tooltip';
-
-// The demo's scope. Single source of truth in src/lib/map/region.ts — the
-// fixture builder and the fixture server read the same list, so the map can
-// never ask for a département the fixture did not build.
-const DEMO_DEPARTEMENTS = DEMO_REGION.departements;
 
 /** Sources this page owns; cleared before either mode draws. */
 const MANAGED_SOURCES = ['communes', 'regions', 'composite'];
 
 /** The layers that draw communes, one per mode. Only one exists at a time. */
 const COMMUNE_LAYERS = ['communes-fill', 'composite-fill'];
-
-/** INSEE codes start with the département: two characters, three overseas. */
-const departementOf = (commune: string) => commune.slice(0, commune.startsWith('97') ? 3 : 2);
 
 /** Every [lng, lat] of a geometry, however deeply its rings are nested. */
 function eachPosition(coordinates: unknown, visit: (position: [number, number]) => void) {
@@ -77,6 +70,7 @@ export default function MapPage() {
   // Get criterion and criteria from context
   const {
     selectedCriterion, setMap, criteria, mode, weights, selectedCommune, setSelectedCommune,
+    area, setArea, isAreaChosen,
   } = useMapContext();
 
   // Composite mode caches. Geometry is the expensive payload and never varies
@@ -86,23 +80,24 @@ export default function MapPage() {
   // sliders recolour the map continuously.
   const compositeFeatures = useRef<GeoJSON.Feature[] | null>(null);
   const compositeScores = useRef<Record<string, Record<string, number>> | null>(null);
-  const compositeComplete = useRef(false);
+  /** The area the caches hold in full, or null when they cannot be trusted. */
+  const compositeComplete = useRef<string | null>(null);
   const [compositeStats, setCompositeStats] = useState<CompositeStats | null>(null);
 
   const [hovered, setHovered] = useState<HoveredCommune | null>(null);
   const closeDetail = useCallback(() => setSelectedCommune(null), [setSelectedCommune]);
 
   // Set when the page was opened on a link to a commune that the first layer
-  // will not show: another département than the demo's, or no layer of communes
+  // will not show: another département than the area's, or no layer of communes
   // at all. The camera then goes to that commune instead of the usual view.
   const [linkedCommune] = useState(() => {
     const code = selectedCommune?.code;
     if (!code) return null;
-    return mode === 'composite' && DEMO_DEPARTEMENTS.includes(departementOf(code)) ? null : code;
+    return mode === 'composite' && area.departements.includes(departementOf(code)) ? null : code;
   });
   const isFirstView = useRef(true);
 
-  // The usual view does not hold the whole Loire on a laptop screen. When the
+  // The usual view does not hold a whole area on a laptop screen. When the
   // page was opened on a commune beyond its edge, move there, at the same zoom.
   // The outline and the first view arrive in either order: the later one acts.
   const [openedOn] = useState(selectedCommune?.code);
@@ -202,15 +197,14 @@ export default function MapPage() {
     if (criterionId && criteria?.[criterionId]) {
       setStatus('Chargement des communes avec critère...');
       logRef.current('DATA', 'info', `Loading communes for criterion: ${criterionId}`, {
-        departements: DEMO_DEPARTEMENTS,
+        departements: area.departements,
       });
 
-      // Load communes from multiple départements for demo
       const allFeatures: GeoJSON.Feature[] = [];
       let deptsSucceeded = 0;
       let deptsFailed = 0;
 
-      for (const deptCode of DEMO_DEPARTEMENTS) {
+      await Promise.all(area.departements.map(async (deptCode) => {
         const deptStart = performance.now();
         const url = `/api/geo/communes?parent=${deptCode}&criterion=${criterionId}`;
         try {
@@ -251,7 +245,7 @@ export default function MapPage() {
             url,
           });
         }
-      }
+      }));
 
       if (isStale()) return;
 
@@ -282,7 +276,7 @@ export default function MapPage() {
       updateDQRef.current({
         totalFeatures: allFeatures.length,
         featuresWithScore: withScore,
-        deptsFetched: DEMO_DEPARTEMENTS.length,
+        deptsFetched: area.departements.length,
         deptsSucceeded,
         deptsFailed,
         lastCriterion: criterionId,
@@ -331,7 +325,7 @@ export default function MapPage() {
         },
       });
 
-      showView(mapInstance, DEMO_REGION.center, DEMO_REGION.zoom);
+      showView(mapInstance, area.center, area.zoom);
 
       setStatus(`${allFeatures.length} communes (${withScore} avec données) - ${criteria[criterionId].name}`);
       logRef.current('DATA', 'success', `Layer loaded in ${loadDuration.toFixed(0)}ms`, {
@@ -380,8 +374,9 @@ export default function MapPage() {
           },
         });
 
-        // Reset view to France
-        showView(mapInstance, [2.5, 46.5], 5);
+        // All of France, unless someone asked for an area.
+        if (isAreaChosen) showView(mapInstance, area.center, area.zoom);
+        else showView(mapInstance, [2.5, 46.5], 5);
 
         const loadDuration = performance.now() - loadStart;
         setStatus(`${geojson.features?.length || 0} régions`);
@@ -390,7 +385,7 @@ export default function MapPage() {
         logRef.current('ERROR', 'error', `Failed to load regions`, { error: String(e) });
       }
     }
-  }, [buildFillColor, criteria, removeManagedLayers, showView]);
+  }, [area, isAreaChosen, buildFillColor, criteria, removeManagedLayers, showView]);
 
   /**
    * Recolour from the current weights. Pure client-side: reads the cached
@@ -474,14 +469,14 @@ export default function MapPage() {
 
     removeManagedLayers(mapInstance);
 
-    if (!compositeComplete.current || !compositeFeatures.current || !compositeScores.current) {
+    if (compositeComplete.current !== area.id) {
       setStatus('Chargement des communes et des scores...');
       const criterionIds = Object.keys(criteria);
 
       // Parallel, unlike the serial walk in single mode: nothing here depends
       // on the previous département's response.
       const perDept = await Promise.all(
-        DEMO_DEPARTEMENTS.map(async (deptCode) => {
+        area.departements.map(async (deptCode) => {
           try {
             const [geoRes, scoreRes] = await Promise.all([
               fetch(`/api/geo/communes?parent=${deptCode}`),
@@ -522,10 +517,10 @@ export default function MapPage() {
       // A partial or failed load is still drawn, but not trusted as a cache:
       // otherwise a transient error was permanent — re-entering composite mode
       // skipped the fetch and showed "Aucune donnée" until a page reload.
-      compositeComplete.current = deptsSucceeded === DEMO_DEPARTEMENTS.length;
+      compositeComplete.current = deptsSucceeded === area.departements.length ? area.id : null;
 
       logRef.current('DATA', features.length > 0 ? 'success' : 'error',
-        `Composite data loaded: ${features.length} communes, ${Object.keys(scores).length} scored, ${deptsSucceeded}/${DEMO_DEPARTEMENTS.length} départements`,
+        `Composite data loaded: ${features.length} communes, ${Object.keys(scores).length} scored, ${deptsSucceeded}/${area.departements.length} départements`,
         { durationMs: (performance.now() - loadStart).toFixed(0) });
     }
 
@@ -588,10 +583,10 @@ export default function MapPage() {
       paint: { 'line-color': '#000', 'line-width': 0.5, 'line-opacity': 0.25 },
     });
 
-    showView(mapInstance, DEMO_REGION.center, DEMO_REGION.zoom);
+    showView(mapInstance, area.center, area.zoom);
 
     applyWeightsRef.current();
-  }, [criteria, removeManagedLayers, showView]);
+  }, [area, criteria, removeManagedLayers, showView]);
 
   // Initialize map (only once)
   useEffect(() => {
@@ -762,6 +757,8 @@ export default function MapPage() {
   return (
     <div className="absolute inset-0">
       <div ref={mapContainer} className="w-full h-full" />
+
+      <AreaPicker area={area} onChange={setArea} />
 
       <DemoBanner />
 

@@ -9,6 +9,7 @@ import { useCriteria } from '@/lib/criteria';
 import { Header, Sidebar } from '@/components/Layout';
 import { DebugProvider } from '@/lib/debug/DebugContext';
 import { DebugPanel } from '@/components/Debug/DebugPanel';
+import { initialArea, type MapArea } from '@/lib/map/region';
 
 /**
  * 'single'    — one criterion at a time, the original view. Its colouring goes
@@ -47,6 +48,11 @@ interface MapContextType {
   /** The commune whose profile is open on /map, mirrored in the address. */
   selectedCommune: GeoFeatureProperties | null;
   setSelectedCommune: (commune: GeoFeatureProperties | null) => void;
+  /** The area whose communes are drawn. */
+  area: MapArea;
+  setArea: (area: MapArea) => void;
+  /** Whether someone chose the area, here or in the link, rather than getting the default. */
+  isAreaChosen: boolean;
 }
 
 /**
@@ -64,7 +70,7 @@ const COMMUNE_PATH = /^\/map\/commune\/(\w+)$/;
  * that value for none of the cost: a weighting becomes a link you can send,
  * bookmark or reopen, with no accounts, no persistence and no schema.
  *
- * Format: ?mode=composite&w=temperature:3,propertyPrice:1
+ * Format: ?mode=composite&w=temperature:3,propertyPrice:1&zone=pyrenees
  */
 function parseWeights(raw: string | null): Record<string, number> {
   if (!raw) return {};
@@ -131,7 +137,15 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     return code ? { code, nom: '', level: 'commune' } : null;
   });
 
-  // Mirror mode, weights and commune back into the URL. replaceState rather than push: a
+  // Read once: the address follows the choice from then on.
+  const [area, setAreaState] = useState<MapArea>(() => initialArea(searchParams.get('zone'), selectedCommune?.code));
+  const [isAreaChosen, setIsAreaChosen] = useState(() => searchParams.get('zone') === area.id);
+  const setArea = useCallback((next: MapArea) => {
+    setAreaState(next);
+    setIsAreaChosen(true);
+  }, []);
+
+  // Mirror mode, weights, area and commune back into the URL. replaceState rather than push: a
   // slider drag would otherwise bury the back button under dozens of entries.
   // Written directly rather than via router.replace to avoid re-running the
   // App Router's navigation for what is only a bookmarkable-state update.
@@ -145,6 +159,9 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     if (serialized) params.set('w', serialized);
     else params.delete('w');
 
+    if (isAreaChosen) params.set('zone', area.id);
+    else params.delete('zone');
+
     const current = window.location.pathname;
     const path = selectedCommune
       ? `/map/commune/${selectedCommune.code}`
@@ -152,7 +169,7 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
 
     const query = params.toString();
     window.history.replaceState(null, '', query ? `${path}?${query}` : path);
-  }, [mode, weights, selectedCommune]);
+  }, [mode, weights, selectedCommune, area, isAreaChosen]);
 
   const setWeight = useCallback((criterionId: string, weight: number) => {
     setWeights((prev) => {
@@ -198,6 +215,9 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     resetWeights,
     selectedCommune,
     setSelectedCommune,
+    area,
+    setArea,
+    isAreaChosen,
   };
 
   return (

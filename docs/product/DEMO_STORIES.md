@@ -11,7 +11,7 @@ bun run test:stories -- --base http://localhost:3000 --out /tmp/stories
 
 The script reports each story as `pass`, `known gap` or `FAIL`, and saves a picture of how it ended.
 The admin story is `skipped` unless `ADMIN_PASSWORD` is set. Play them against a server with a database:
-in fixture mode **commune-link** fails, because that page reads the database.
+in fixture mode **commune-link** and **beyond-the-loire** fail, because they need it.
 
 A browser run shows that a story can be finished, not that it feels clear: it comes before the two of
 them try the same stories by hand, and does not replace it.
@@ -29,6 +29,7 @@ them try the same stories by hand, and does not replace it.
 | **edge-link** · A weighted link to the edge of the Loire is opened on a laptop | The commune is on screen, not beyond the edge of the map |
 | **broken-profile** · A link is opened while the profile cannot be fetched | The panel says `Profil indisponible`, not that the commune does not exist |
 | **climate** · Marcela looks for sunshine and little rain | She finds climate criteria and the map is coloured by them. A database must have its climate data loaded first; the offline sample data already has it |
+| **beyond-the-loire** · They look at the other places they have in mind, and share one of them | The buttons at the top left draw Mazamet, Limoges or the Pyrénées instead of the Loire, with the same weights; the link opens on the same area. Needs the database: the offline sample data holds only the Loire, and hides the buttons |
 | **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
 
 ## Known gaps, in the order they should be closed
@@ -37,7 +38,6 @@ them try the same stories by hand, and does not replace it.
 |---|---|
 | **search** · Marcela types a town's name to see how it scores | The search box is a placeholder, and `/api/search` does not find "saint etienne" for Saint-Étienne |
 | **phone** · Marcela opens the link on her phone | The side panel leaves about 100 of 390 pixels to the map |
-| **beyond-the-loire** · Gui looks at another area, such as Montpellier | The map only draws the scope in `src/lib/map/region.ts` |
 | **compare** · They compare two finalists side by side | Nothing is built |
 | **leave-out-villages** · They leave out communes under 2,000 inhabitants | There is no population filter, so a weighting is often won by a village of a hundred people |
 

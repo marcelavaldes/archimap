@@ -298,15 +298,34 @@ const STORIES = [
   },
   {
     id: 'beyond-the-loire',
-    title: 'Gui looks at another area, such as Montpellier',
-    gap: 'the map only draws the Loire',
-    async play(page) {
+    title: 'They look at the other places they have in mind, and share one of them',
+    async play(page, context) {
       await openMap(page, weightedUrl(), 'composite-fill');
-      const drawn = await page.evaluate(
+      const drawn = (on) => on.evaluate(
         ([FIND]) => [...new Set(eval(FIND).querySourceFeatures('composite').map((f) => f.properties.code_departement))],
         [FIND_MAP]
       );
-      check(drawn.includes('34'), `only these départements are drawn: ${drawn.join(', ')}`);
+      const town = { Mazamet: ['81', '81163'], Limoges: ['87', '87085'], Pyrénées: ['65', '65440'] };
+      for (const [label, [departement, code]] of Object.entries(town)) {
+        const button = page.getByRole('button', { name: label, exact: true });
+        check(await button.count(), `there is no way to look at ${label}`);
+        await button.click();
+        await page.waitForFunction(
+          ([FIND, d]) => {
+            const map = eval(FIND);
+            return map.getSource('composite') && !map.isMoving()
+              && map.querySourceFeatures('composite').some((f) => f.properties.code_departement === d);
+          }, [FIND_MAP, departement], { timeout: STORY_TIMEOUT }
+        );
+        await waitForChoropleth(page, 'composite-fill', STORY_TIMEOUT);
+        check(!(await drawn(page)).includes('42'), `the Loire is still drawn under ${label}`);
+        await pointOn(page, 'composite-fill', { code });
+        check((await paintedScore(page, code)) > 0, `${code} has no weighted score`);
+      }
+      const other = await context.newPage();
+      await openMap(other, page.url(), 'composite-fill');
+      check((await drawn(other)).includes('65'), 'the link does not open on the same area');
+      return other;
     },
   },
   {

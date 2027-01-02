@@ -17,6 +17,11 @@ for any commune in France, including those the map does not colour, when the app
 database; the offline sample data (`ARCHIMAP_FIXTURE=1`) knows only the Loire. The criterion picked in the
 single-criterion mode is not in the address.
 
+The map draws one area at a time, chosen with the buttons at its top left: Loire, Mazamet, Limoges or
+Pyrénées (`MAP_AREAS` in `src/lib/map/region.ts`). The choice is in the address as `zone=<id>`. Scores are
+national, so a colour means the same in every area. The offline sample data holds only the Loire and hides
+the buttons.
+
 `FranceMap`, now used only by the region and département pages, has the hierarchical navigation described
 below.
 
