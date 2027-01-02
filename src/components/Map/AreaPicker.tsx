@@ -15,13 +15,13 @@ interface AreaPickerProps {
  * would come up empty. The server says so with the header DemoBanner reads too.
  */
 export function AreaPicker({ area, onChange }: AreaPickerProps) {
-  const [isOffered, setIsOffered] = useState(false);
+  const [isFixture, setIsFixture] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     fetch('/api/criteria')
       .then((r) => {
-        if (!cancelled) setIsOffered(r.headers.get('X-Archimap-Fixture') !== '1');
+        if (!cancelled) setIsFixture(r.headers.get('X-Archimap-Fixture') === '1');
       })
       .catch(() => {
         /* no answer, no data: nothing to choose between */
@@ -31,7 +31,12 @@ export function AreaPicker({ area, onChange }: AreaPickerProps) {
     };
   }, []);
 
-  if (!isOffered) return null;
+  // A link can still name another area, and there is no button here to leave it.
+  useEffect(() => {
+    if (isFixture && area.id !== MAP_AREAS[0].id) onChange(MAP_AREAS[0]);
+  }, [isFixture, area, onChange]);
+
+  if (isFixture !== false) return null;
 
   return (
     <div

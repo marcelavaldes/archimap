@@ -340,6 +340,16 @@ const STORIES = [
     },
   },
   {
+    id: 'sample-data-area',
+    title: 'A link to another area is opened on the offline sample data',
+    async play(page) {
+      const { headers } = await page.request.get(`${BASE}/api/criteria`).then((r) => ({ headers: r.headers() }));
+      if (headers['x-archimap-fixture'] !== '1') return 'nothing to see: this server has a database';
+      await openMap(page, `${weightedUrl()}&zone=pyrenees`, 'composite-fill');
+      check((await paintedScore(page, SAINT_ETIENNE.code)) > 0, 'the map is empty, with no button to leave the area');
+    },
+  },
+  {
     id: 'compare',
     title: 'They compare two finalists side by side',
     gap: 'nothing is built for it',
