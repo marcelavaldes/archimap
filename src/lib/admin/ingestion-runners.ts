@@ -4,7 +4,8 @@
  */
 
 import { CRITERION_DIRECTIONS } from './directions';
-import { gunzipSync } from 'zlib';
+import { createInflateRaw, gunzipSync } from 'zlib';
+import { Readable } from 'stream';
 import JSZip from 'jszip';
 import { createAdminClient } from './supabase';
 import {
@@ -897,6 +898,171 @@ async function ingestHotDays(log: LogFn): Promise<IngestionResult> {
   const records = buildRecords(values, CRITERION_ID, source, HIGHER_IS_BETTER, log);
 
   log('Step 5: Upserting to database...');
+  const result = await upsertCriterionValues(records);
+  log(`  Inserted: ${result.inserted}, Errors: ${result.errors}`);
+
+  return { inserted: result.inserted, errors: result.errors, communes: values.size };
+}
+
+// --- Water restrictions ---
+
+/** https://www.data.gouv.fr/datasets/donnee-secheresse-vigieau, Licence Ouverte 2.0. */
+const VIGIEAU_DATASET = 'donnee-secheresse-vigieau';
+const WATER_YEARS = 5;
+
+/** One day of one commune: a level per kind of water, null when there is no order. */
+interface WaterDay {
+  SUP: string | null; // surface water
+  SOU: string | null; // groundwater
+  AEP: string | null; // tap water, recorded since April 2024 only
+  date: string;
+}
+
+const WATER_LEVELS = [null, 'vigilance', 'alerte', 'alerte_renforcee', 'crise'];
+
+/**
+ * Days per year under "alerte renforcée" or "crise", over whole years.
+ *
+ * `record` is one commune of the VigiEau history, {"commune":…,"restrictions":[…]},
+ * one entry per day since 2010. Only the years asked for are parsed. Null when
+ * the record does not hold every one of their days: a gap is not a wet year.
+ */
+export function severeRestrictionDays(record: string, firstYear: number, lastYear: number): number | null {
+  const first = record.indexOf(`"date":"${firstYear}-01-01"`);
+  const last = record.indexOf(`"date":"${lastYear}-12-31"`);
+  if (first < 0 || last < first) return null;
+  const from = record.lastIndexOf('{', first);
+  const days: WaterDay[] = JSON.parse(`[${record.slice(from, record.indexOf('}', last) + 1)}]`);
+  const expected = (Date.UTC(lastYear + 1, 0, 1) - Date.UTC(firstYear, 0, 1)) / 86_400_000;
+  if (new Set(days.map((d) => d.date)).size !== expected || days.length !== expected) return null;
+
+  let severe = 0;
+  for (const day of days) {
+    // The stricter of the two: which one a garden or a field draws on is not known.
+    const level = Math.max(...[day.SUP, day.SOU].map((l) => WATER_LEVELS.indexOf(l)));
+    if (WATER_LEVELS.indexOf(day.SUP) < 0 || WATER_LEVELS.indexOf(day.SOU) < 0) {
+      throw new Error(`Unknown VigiEau level on ${day.date}: ${day.SUP} / ${day.SOU}`);
+    }
+    if (level >= 3) severe++;
+  }
+  return Math.round((severe / (lastYear - firstYear + 1)) * 10) / 10;
+}
+
+/**
+ * Stream the only file of a ZIP archive, decompressed.
+ *
+ * JSZip, used elsewhere here, holds the whole content: 12 GB for this history.
+ * So the entry's header is skipped by hand and the rest inflated as it arrives.
+ */
+async function* streamSingleFileZip(url: string): AsyncGenerator<Buffer> {
+  const res = await fetchWithRetry(url);
+  if (!res.body) throw new Error(`No response body for ${url}`);
+  const source = Readable.fromWeb(res.body as unknown as Parameters<typeof Readable.fromWeb>[0]);
+
+  async function* compressed() {
+    let head: Buffer | null = Buffer.alloc(0);
+    for await (const chunk of source) {
+      if (!head) {
+        yield chunk as Buffer;
+        continue;
+      }
+      head = Buffer.concat([head, chunk as Buffer]);
+      if (head.length < 30) continue;
+      if (head.readUInt32LE(0) !== 0x04034b50 || head.readUInt16LE(8) !== 8) {
+        throw new Error(`Not a deflated ZIP archive: ${url}`);
+      }
+      const start = 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
+      if (head.length <= start) continue;
+      yield head.subarray(start);
+      head = null;
+    }
+  }
+
+  // The default of 16 KB would make 750,000 chunks of the 12 GB.
+  const inflate = createInflateRaw({ chunkSize: 1 << 20 });
+  const input = Readable.from(compressed());
+  input.on('error', (e) => inflate.destroy(e));
+  input.pipe(inflate);
+  try {
+    yield* inflate as AsyncIterable<Buffer>;
+  } finally {
+    input.destroy();
+    source.destroy();
+  }
+}
+
+/**
+ * Cut the history into its communes, one {"commune":…} text at a time.
+ *
+ * Chunks can have any size, down to one byte: the inflater emits what it has.
+ * So the last bytes, where the next record may have begun, are carried over
+ * whatever number of chunks they came from.
+ */
+export async function* splitCommuneRecords(chunks: AsyncIterable<Buffer>): AsyncGenerator<string> {
+  const START = Buffer.from('{"commune":');
+  let parts: Buffer[] = [];
+  let tail: Buffer = Buffer.alloc(0);
+  for await (const chunk of chunks) {
+    const window = Buffer.concat([tail, chunk]);
+    let from = 0;
+    for (let at = window.indexOf(START); at >= 0; at = window.indexOf(START, from + 1)) {
+      parts.push(window.subarray(from, at));
+      yield Buffer.concat(parts).toString('latin1');
+      parts = [];
+      from = at;
+    }
+    // Keep back only what could still be the beginning of a START.
+    const keep = Math.max(from, window.length - (START.length - 1));
+    parts.push(window.subarray(from, keep));
+    tail = window.subarray(keep);
+  }
+  yield Buffer.concat([...parts, tail]).toString('latin1');
+}
+
+/**
+ * Days per year when watering is severely restricted: a proxy for how far a
+ * garden or a field can count on water.
+ *
+ * WHY THESE TWO LEVELS. By the national guide, a vegetable garden may be watered
+ * outside 11:00-18:00 under "alerte", which is a nuisance. Under "alerte
+ * renforcée" it is forbidden from 9:00 to 20:00, and under "crise" farms may not
+ * irrigate at all. Each préfet adapts these defaults.
+ *
+ * WHAT IT DOES NOT SAY. It counts orders, not litres. A place fed by a reservoir
+ * or by its own spring can do better than its zone, and an order can exempt them.
+ * Zones are river basins, so neighbours often share a value. A day without a
+ * digitised order counts as free.
+ */
+async function ingestWaterRestrictions(log: LogFn): Promise<IngestionResult> {
+  const CRITERION_ID = 'waterRestrictions';
+  const HIGHER_IS_BETTER = CRITERION_DIRECTIONS[CRITERION_ID];
+  const lastYear = new Date().getUTCFullYear() - 1;
+  const firstYear = lastYear - WATER_YEARS + 1;
+  const source = `VigiEau — alerte renforcée ou crise, moyenne ${firstYear}-${lastYear}`;
+
+  log('Step 1: Fetching commune codes...');
+  const validCodes = await getCommuneCodes();
+  log(`  ${validCodes.size} communes in database`);
+
+  log('Step 2: Reading every day of the restriction history (600 MB, a few minutes)...');
+  const archive = await findDataGouvResource(VIGIEAU_DATASET, (name) => name === 'historique-communes.zip');
+  const values = new Map<string, number>();
+  let incomplete = 0;
+  const readRecord = (record: string) => {
+    const code = /"code":"(\w+)"/.exec(record.slice(0, 200))?.[1];
+    if (!code || !validCodes.has(code)) return;
+    const days = severeRestrictionDays(record, firstYear, lastYear);
+    if (days === null) incomplete++;
+    else values.set(code, days);
+  };
+
+  for await (const record of splitCommuneRecords(streamSingleFileZip(archive.url))) readRecord(record);
+  log(`  ${values.size} communes over ${firstYear}-${lastYear}, ${incomplete} with missing days and no value`);
+
+  log('Step 3: Calculating scores and ranks...');
+  const records = buildRecords(values, CRITERION_ID, source, HIGHER_IS_BETTER, log);
+
+  log('Step 4: Upserting to database...');
   const result = await upsertCriterionValues(records);
   log(`  Inserted: ${result.inserted}, Errors: ${result.errors}`);
 
@@ -2702,6 +2868,7 @@ export const ingestionRunners: Record<string, (log: LogFn) => Promise<IngestionR
   temperature: ingestTemperature,
   rainfall: ingestRainfall,
   hotDays: ingestHotDays,
+  waterRestrictions: ingestWaterRestrictions,
   // Economic
   propertyPrice: ingestPropertyPrice,
   localTax: ingestLocalTax,

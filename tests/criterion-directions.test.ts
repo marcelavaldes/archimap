@@ -20,6 +20,7 @@ const MIGRATIONS = join(import.meta.dir, '..', 'supabase', 'migrations');
 const CREATE_CRITERIA = [
   '20260226000100_seed_criteria.sql',
   '20261228170000_add_station_distance_and_hot_days.sql',
+  '20270102140000_add_water_restrictions.sql',
 ];
 
 describe('the direction table', () => {

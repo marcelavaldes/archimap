@@ -80,6 +80,25 @@ wget https://www.data.gouv.fr/[department-specific-url]
 
 ---
 
+## Water restrictions
+
+`waterRestrictions` reads the daily history per commune of
+[Donnée Sécheresse - VigiEau](https://www.data.gouv.fr/datasets/donnee-secheresse-vigieau)
+(Ministère de la Transition écologique, Licence Ouverte 2.0) and counts the days per year in « alerte
+renforcée » or « crise », for surface water or groundwater, over the last five whole years. By the
+default rules of the
+[national guide](https://www.ecologie.gouv.fr/guide-secheresse-mise-en-oeuvre-des-mesures-restriction-des-usages-leau-en-periode-secheresse),
+a vegetable garden may not be watered from 9:00 to 20:00 under « alerte renforcée », and farms may not
+irrigate under « crise ».
+
+- It counts orders, not litres. A place fed by a reservoir or a spring of its own can do better than
+  its zone, and an order can exempt it.
+- Zones follow river basins, so neighbours often share a value.
+- A day without a digitised order counts as free. Guyane has none at all in 2022-2026.
+- Tap water is recorded since 28 April 2024 only, so it is left out.
+
+---
+
 ## Railway stations
 
 `stationDistance` reads
@@ -89,7 +108,11 @@ hall. Corsica and overseas have no value: their railways are not in the list. Th
 nothing of how often trains call. By
 [its own definition](https://transport.data.gouv.fr/datasets/gares-de-voyageurs-1) the list also holds
 places that were a station or will be one, with no field to tell them apart, so the nearest may have
-no train today.
+no train today. Checked on 2027-01-02 against the
+[SNCF timetable](https://www.data.gouv.fr/api/1/datasets/r/9ae758ec-cd7a-40cd-a890-bb3963224942) for
+January to June 2027: outside Île-de-France, 28 of the listed stations have no train in it, some of
+them because Transilien, published apart, serves them. None is in an area of the map. Between Limoges
+and Poitiers (Bellac, Le Dorat, Nantiat), trains only appear from 26 June.
 
 Distance to any stop was considered and dropped. In the national
 [list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are
