@@ -131,6 +131,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navItems = [
     { href: '/admin', label: 'Dashboard' },
+    { href: '/admin/areas', label: 'Zones' },
     { href: '/admin/criteria', label: 'Critères' },
     { href: '/admin/data', label: 'Données' },
     { href: '/admin/ingestion', label: 'Ingestion' },

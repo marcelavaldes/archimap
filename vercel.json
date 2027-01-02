@@ -4,7 +4,7 @@
   "regions": ["cdg1"],
   "headers": [
     {
-      "source": "/api/((?!admin).*)",
+      "source": "/api/((?!admin|areas).*)",
       "headers": [
         {
           "key": "Cache-Control",

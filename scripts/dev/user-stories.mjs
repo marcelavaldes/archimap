@@ -12,14 +12,14 @@
  *
  * Environment, never flags, so that no password sits in argv:
  *   SHOT_USER, SHOT_PASSWORD   HTTP basic auth of a protected deployment
- *   ADMIN_PASSWORD             plays the admin story; skipped without it
+ *   ADMIN_PASSWORD             plays the admin stories; skipped without it
  *
  * A story marked `gap` describes something the app cannot do yet. It is still
  * played: it reports "known gap" while the story cannot be finished, and says so
  * when it can. Anything else that goes wrong, such as a map that never draws,
  * is a failure for every story (exit code 1), so a gap cannot hide a new fault.
  *
- * Every story only reads. The admin one signs in, looks and leaves.
+ * Every story only reads: the one that saves an area answers the save itself.
  */
 import { mkdir } from 'node:fs/promises';
 import { FIND_MAP, loadChromium, waitForChoropleth } from './map-harness.mjs';
@@ -111,6 +111,33 @@ async function expectProfile(page, name) {
   await page.getByRole('heading', { name: 'Détail des critères' }).waitFor({ timeout: 25000 }).catch(() => {
     throw new Unmet(`the profile of ${name} lists no criteria`);
   });
+}
+
+async function signIn(page, path = '/admin') {
+  await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Mot de passe admin').fill(process.env.ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Connexion' }).click();
+}
+
+/** The admin page of the areas, with the Loire open and counted. */
+async function openAreaEditor(page) {
+  page.setDefaultTimeout(STORY_TIMEOUT); // its map is slow to draw beside other stories
+  await signIn(page, '/admin/areas');
+  await page.getByRole('button', { name: /^Loire/ }).click();
+  await page.getByText(/^320 communes, /).waitFor();
+  // The map first moves to the area; a story that moves it must come after.
+  await page.waitForFunction(
+    (FIND) => { const map = eval(FIND); return map?.getLayer('chosen-line') && map.getZoom() > 7 && !map.isMoving(); },
+    FIND_MAP, { timeout: STORY_TIMEOUT }
+  );
+}
+
+async function showCommunes(page) {
+  await page.evaluate((FIND) => eval(FIND).jumpTo({ center: [4.39, 45.44], zoom: 10 }), FIND_MAP);
+  await page.getByRole('button', { name: 'Communes', exact: true }).click();
+  await page.waitForFunction(
+    (FIND) => eval(FIND).queryRenderedFeatures({ layers: ['communes-fill'] }).length > 0, FIND_MAP, { timeout: STORY_TIMEOUT }
+  );
 }
 
 const sliderValues = (page) =>
@@ -322,6 +349,10 @@ const STORIES = [
         await pointOn(page, 'composite-fill', { code });
         check((await paintedScore(page, code)) > 0, `${code} has no weighted score`);
       }
+      check((await drawn(page)).includes('64') && !(await page.evaluate(
+        ([FIND, bayonne]) => eval(FIND).querySourceFeatures('composite').some((f) => f.properties.code === bayonne),
+        [FIND_MAP, '64102']
+      )), 'Pyrénées should have its west without the coast');
       const other = await context.newPage();
       await openMap(other, page.url(), 'composite-fill');
       check((await drawn(other)).includes('65'), 'the link does not open on the same area');
@@ -372,11 +403,89 @@ const STORIES = [
     title: 'Gui signs in to the admin page and checks the data, changing nothing',
     needs: 'ADMIN_PASSWORD',
     async play(page) {
-      await page.goto(`${BASE}/admin`, { waitUntil: 'domcontentloaded' });
-      await page.getByLabel('Mot de passe admin').fill(process.env.ADMIN_PASSWORD);
-      await page.getByRole('button', { name: 'Connexion' }).click();
+      await signIn(page);
       await page.getByRole('heading', { name: 'Couverture par critère' }).waitFor({ timeout: 20000 });
       return (await page.locator('main').last().innerText()).replace(/\s+/g, ' ').slice(0, 160);
+    },
+  },
+  {
+    id: 'admin-areas-save',
+    title: 'Gui keeps typing while an area is being saved, and keeps what was typed',
+    needs: 'ADMIN_PASSWORD',
+    async play(page) {
+      await openAreaEditor(page);
+      // The save is answered here, late, so that nothing is written.
+      await page.route('**/api/admin/areas/loire', async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        const areas = await (await page.request.get(`${BASE}/api/admin/areas`)).json();
+        await route.fulfill({ json: { ...areas.find((a) => a.id === 'loire'), ...route.request().postDataJSON() } });
+      });
+      const name = page.getByLabel('Nom sur le bouton');
+      await name.fill('Loire 1');
+      await page.getByRole('button', { name: 'Enregistrer' }).click();
+      const isListed = page.waitForResponse((r) => r.url().endsWith('/api/admin/areas'), { timeout: STORY_TIMEOUT });
+      await name.fill('Loire 2');
+      await isListed;
+      await page.waitForTimeout(1000); // the page reads the list, then shows it
+      check((await name.inputValue()) === 'Loire 2', `the name went back to "${await name.inputValue()}"`);
+      await page.locator('button:enabled', { hasText: 'Enregistrer' }).waitFor().catch(() => {
+        throw new Unmet('what was typed cannot be saved');
+      });
+    },
+  },
+  {
+    id: 'admin-areas-click',
+    title: 'Gui clicks a commune before the area is counted again, and it is not taken the wrong way',
+    needs: 'ADMIN_PASSWORD',
+    async play(page) {
+      await openAreaEditor(page);
+      await showCommunes(page);
+      const point = await pointOn(page, 'communes-fill', { code: SAINT_ETIENNE.code });
+      // Once the département is taken out, the area no longer holds the commune:
+      // leaving it out is the opposite of what the click asks for.
+      await page.evaluate(async ({ x, y }) => {
+        document.querySelector('[aria-label="Retirer Loire"]').click();
+        await new Promise((r) => setTimeout(r, 50)); // as fast as a hand gets, and before the count starts
+        const canvas = document.elementFromPoint(x, y);
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+          canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0 }));
+        }
+      }, point);
+      await page.waitForTimeout(1500);
+      check((await page.getByText('Communes retirées').count()) === 0, 'the click left out a commune the area does not hold');
+    },
+  },
+  {
+    id: 'admin-areas-pan',
+    title: 'Gui moves the map before the outlines have come, and gets those of the new view',
+    needs: 'ADMIN_PASSWORD',
+    async play(page) {
+      const views = { paris: [2.35, 48.85], limoges: [1.26, 45.83] };
+      await openAreaEditor(page);
+      await showCommunes(page);
+      // Paris is answered only once Limoges, asked for after it, has been.
+      const answered = { limoges: Promise.withResolvers(), paris: Promise.withResolvers() };
+      await page.route('**/api/geo/communes?bbox=*', async (route) => {
+        const [west, , east] = new URL(route.request().url()).searchParams.get('bbox').split(',').map(Number);
+        const view = Object.keys(views).find((v) => west < views[v][0] && views[v][0] < east);
+        const response = await route.fetch();
+        if (view === 'paris') {
+          await answered.limoges.promise;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        await route.fulfill({ response }).catch(() => {}); // a page may drop a request it no longer needs
+        answered[view]?.resolve();
+      });
+      await page.evaluate(([FIND, centers]) => {
+        for (const center of centers) eval(FIND).jumpTo({ center, zoom: 10 });
+      }, [FIND_MAP, [views.paris, views.limoges]]);
+      await answered.paris.promise;
+      await page.waitForTimeout(1000); // the page reads it, then MapLibre cuts it into tiles
+      await page.waitForFunction((FIND) => eval(FIND).loaded(), FIND_MAP, { timeout: STORY_TIMEOUT });
+      const shown = await page.evaluate(
+        (FIND) => eval(FIND).querySourceFeatures('communes').map((f) => f.properties.code), FIND_MAP
+      );
+      check(shown.includes('87085'), 'the outlines shown are not those of the view');
     },
   },
 ];

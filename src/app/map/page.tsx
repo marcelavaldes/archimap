@@ -6,12 +6,15 @@ import { useMapContext } from './layout';
 import { generateColorStops, compositeColorStops, compositeGradientCss } from '@/lib/map/colors';
 import { compositeScore } from '@/lib/map/composite';
 import type { GeoFeatureProperties } from '@/types/geo';
-import { departementOf } from '@/lib/map/region';
+import { departementOf, type Bounds, type MapArea } from '@/lib/map/region';
 import { useDebug } from '@/lib/debug/DebugContext';
 import { AreaPicker } from '@/components/Map/AreaPicker';
 import { DemoBanner } from '@/components/Map/DemoBanner';
 import { DetailPanel, DETAIL_PANEL_WIDTH } from '@/components/Map/DetailPanel';
 import { Tooltip, type WeightedScore } from '@/components/Map/Tooltip';
+
+/** Mainland France and Corsica. */
+const MAINLAND: Bounds = [-5.2, 41.3, 9.6, 51.1];
 
 /** Sources this page owns; cleared before either mode draws. */
 const MANAGED_SOURCES = ['communes', 'regions', 'composite'];
@@ -51,6 +54,20 @@ interface CompositeStats {
 }
 
 export default function MapPage() {
+  const { areas, area, areasError } = useMapContext();
+  if (area) return <AreaMap area={area} />;
+  return (
+    <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm text-gray-500" role="status">
+      {areasError
+        ? `Les zones de la carte n’ont pas pu être chargées (${areasError}). Rechargez la page.`
+        : areas
+          ? 'Aucune zone à afficher. Créez-en une dans l’administration, page Zones.'
+          : 'Chargement des zones…'}
+    </div>
+  );
+}
+
+function AreaMap({ area }: { area: MapArea }) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const [isMapReady, setIsMapReady] = useState(false);
@@ -70,7 +87,7 @@ export default function MapPage() {
   // Get criterion and criteria from context
   const {
     selectedCriterion, setMap, criteria, mode, weights, selectedCommune, setSelectedCommune,
-    area, setArea, isAreaChosen,
+    areas, setArea, isAreaChosen,
   } = useMapContext();
 
   // Composite mode caches. Geometry is the expensive payload and never varies
@@ -88,12 +105,12 @@ export default function MapPage() {
   const closeDetail = useCallback(() => setSelectedCommune(null), [setSelectedCommune]);
 
   // Set when the page was opened on a link to a commune that the first layer
-  // will not show: another département than the area's, or no layer of communes
+  // will not show: outside the area, or no layer of communes
   // at all. The camera then goes to that commune instead of the usual view.
   const [linkedCommune] = useState(() => {
     const code = selectedCommune?.code;
     if (!code) return null;
-    return mode === 'composite' && area.departements.includes(departementOf(code)) ? null : code;
+    return mode === 'composite' && area.holdsCommune ? null : code;
   });
   const isFirstView = useRef(true);
 
@@ -113,11 +130,11 @@ export default function MapPage() {
     if (mapInstance.isMoving()) mapInstance.once('moveend', reveal);
     else reveal();
   }, []);
-  const showView = useCallback((mapInstance: maplibregl.Map, center: [number, number], zoom: number) => {
+  const showView = useCallback((mapInstance: maplibregl.Map, bounds: Bounds) => {
     const keepsLinkedCommune = isFirstView.current && linkedCommune !== null;
     isFirstView.current = false;
     if (!keepsLinkedCommune) {
-      mapInstance.flyTo({ center, zoom, duration: 1000 });
+      mapInstance.fitBounds(bounds, { padding: 24, duration: 1000 });
       revealOpenedOn(mapInstance);
     }
     // The layer just added would otherwise cover the outline of the selection.
@@ -197,57 +214,33 @@ export default function MapPage() {
     if (criterionId && criteria?.[criterionId]) {
       setStatus('Chargement des communes avec critère...');
       logRef.current('DATA', 'info', `Loading communes for criterion: ${criterionId}`, {
-        departements: area.departements,
+        area: area.id,
       });
 
       const allFeatures: GeoJSON.Feature[] = [];
-      let deptsSucceeded = 0;
-      let deptsFailed = 0;
+      let isLoaded = false;
 
-      await Promise.all(area.departements.map(async (deptCode) => {
-        const deptStart = performance.now();
-        const url = `/api/geo/communes?parent=${deptCode}&criterion=${criterionId}`;
-        try {
-          const response = await fetch(url);
-          const deptDuration = (performance.now() - deptStart).toFixed(0);
-
-          // Read debug headers from API
-          const debugFeatureCount = response.headers.get('X-Debug-Feature-Count');
-          const debugEnrichedCount = response.headers.get('X-Debug-Enriched-Count');
-
-          if (response.ok) {
-            const geojson = await response.json();
-            const featureCount = geojson.features?.length ?? 0;
-            allFeatures.push(...(geojson.features || []));
-            deptsSucceeded++;
-            logRef.current('API', 'success', `Dept ${deptCode}: ${featureCount} features (${deptDuration}ms)`, {
-              deptCode,
-              status: response.status,
-              featureCount,
-              serverFeatureCount: debugFeatureCount,
-              serverEnrichedCount: debugEnrichedCount,
-              durationMs: deptDuration,
-              url,
-            });
-          } else {
-            deptsFailed++;
-            logRef.current('API', 'error', `Dept ${deptCode}: HTTP ${response.status} (${deptDuration}ms)`, {
-              deptCode,
-              status: response.status,
-              url,
-            });
-          }
-        } catch (e) {
-          deptsFailed++;
-          logRef.current('API', 'error', `Dept ${deptCode}: network error`, {
-            deptCode,
-            error: String(e),
-            url,
-          });
-        }
-      }));
+      const url = `/api/geo/communes?area=${area.id}&v=${area.version}&criterion=${criterionId}`;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const geojson = await response.json();
+        allFeatures.push(...(geojson.features ?? []));
+        isLoaded = true;
+        logRef.current('API', 'success', `Area ${area.id}: ${allFeatures.length} features`, {
+          serverFeatureCount: response.headers.get('X-Debug-Feature-Count'),
+          serverEnrichedCount: response.headers.get('X-Debug-Enriched-Count'),
+          url,
+        });
+      } catch (e) {
+        logRef.current('API', 'error', `Area ${area.id}: ${String(e)}`, { url });
+      }
 
       if (isStale()) return;
+      if (!isLoaded) {
+        setStatus('Les communes de cette zone n’ont pas pu être chargées');
+        return;
+      }
 
       // Data quality analysis
       const withScore = allFeatures.filter((f) => f.properties?.criterionScore != null).length;
@@ -276,9 +269,9 @@ export default function MapPage() {
       updateDQRef.current({
         totalFeatures: allFeatures.length,
         featuresWithScore: withScore,
-        deptsFetched: area.departements.length,
-        deptsSucceeded,
-        deptsFailed,
+        deptsFetched: 1,
+        deptsSucceeded: isLoaded ? 1 : 0,
+        deptsFailed: isLoaded ? 0 : 1,
         lastCriterion: criterionId,
         lastLoadDurationMs: loadDuration,
       });
@@ -325,7 +318,7 @@ export default function MapPage() {
         },
       });
 
-      showView(mapInstance, area.center, area.zoom);
+      showView(mapInstance, area.bounds);
 
       setStatus(`${allFeatures.length} communes (${withScore} avec données) - ${criteria[criterionId].name}`);
       logRef.current('DATA', 'success', `Layer loaded in ${loadDuration.toFixed(0)}ms`, {
@@ -375,8 +368,8 @@ export default function MapPage() {
         });
 
         // All of France, unless someone asked for an area.
-        if (isAreaChosen) showView(mapInstance, area.center, area.zoom);
-        else showView(mapInstance, [2.5, 46.5], 5);
+        if (isAreaChosen) showView(mapInstance, area.bounds);
+        else showView(mapInstance, MAINLAND);
 
         const loadDuration = performance.now() - loadStart;
         setStatus(`${geojson.features?.length || 0} régions`);
@@ -469,58 +462,39 @@ export default function MapPage() {
 
     removeManagedLayers(mapInstance);
 
-    if (compositeComplete.current !== area.id) {
+    const areaKey = `${area.id}@${area.version}`;
+    if (compositeComplete.current !== areaKey) {
       setStatus('Chargement des communes et des scores...');
       const criterionIds = Object.keys(criteria);
 
-      // Parallel, unlike the serial walk in single mode: nothing here depends
-      // on the previous département's response.
-      const perDept = await Promise.all(
-        area.departements.map(async (deptCode) => {
-          try {
-            const [geoRes, scoreRes] = await Promise.all([
-              fetch(`/api/geo/communes?parent=${deptCode}`),
-              fetch(`/api/scores?parent=${deptCode}&criteria=${criterionIds.join(',')}`),
-            ]);
-            if (!geoRes.ok || !scoreRes.ok) {
-              logRef.current('API', 'error', `Composite dept ${deptCode}: geo ${geoRes.status} / scores ${scoreRes.status}`);
-              return null;
-            }
-            const [geojson, scores] = await Promise.all([geoRes.json(), scoreRes.json()]);
-            return {
-              features: (geojson.features ?? []) as GeoJSON.Feature[],
-              scores: scores as Record<string, Record<string, number>>,
-            };
-          } catch (e) {
-            logRef.current('API', 'error', `Composite dept ${deptCode}: network error`, { error: String(e) });
-            return null;
-          }
-        })
-      );
+      let loaded: { features: GeoJSON.Feature[]; scores: Record<string, Record<string, number>> } | null = null;
+      try {
+        const [geojson, scores] = await Promise.all([
+          `/api/geo/communes?area=${area.id}&v=${area.version}`,
+          `/api/scores?area=${area.id}&v=${area.version}&criteria=${criterionIds.join(',')}`,
+        ].map(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+          return response.json();
+        }));
+        loaded = { features: geojson.features ?? [], scores };
+      } catch (e) {
+        logRef.current('API', 'error', `Composite area ${area.id}: ${String(e)}`);
+      }
 
       // A later load already started — drop this result rather than letting an
       // older response overwrite newer state.
       if (generation !== loadGeneration.current) return;
 
-      const features: GeoJSON.Feature[] = [];
-      const scores: Record<string, Record<string, number>> = {};
-      let deptsSucceeded = 0;
-      for (const result of perDept) {
-        if (!result) continue;
-        deptsSucceeded++;
-        features.push(...result.features);
-        Object.assign(scores, result.scores);
-      }
+      compositeFeatures.current = loaded?.features ?? [];
+      compositeScores.current = loaded?.scores ?? {};
+      // A failed load is not trusted as a cache: otherwise a transient error was
+      // permanent — re-entering composite mode skipped the fetch and showed
+      // "Aucune donnée" until a page reload.
+      compositeComplete.current = loaded ? areaKey : null;
 
-      compositeFeatures.current = features;
-      compositeScores.current = scores;
-      // A partial or failed load is still drawn, but not trusted as a cache:
-      // otherwise a transient error was permanent — re-entering composite mode
-      // skipped the fetch and showed "Aucune donnée" until a page reload.
-      compositeComplete.current = deptsSucceeded === area.departements.length ? area.id : null;
-
-      logRef.current('DATA', features.length > 0 ? 'success' : 'error',
-        `Composite data loaded: ${features.length} communes, ${Object.keys(scores).length} scored, ${deptsSucceeded}/${area.departements.length} départements`,
+      logRef.current('DATA', loaded ? 'success' : 'error',
+        `Composite data loaded: ${compositeFeatures.current.length} communes, ${Object.keys(compositeScores.current).length} scored`,
         { durationMs: (performance.now() - loadStart).toFixed(0) });
     }
 
@@ -583,7 +557,7 @@ export default function MapPage() {
       paint: { 'line-color': '#000', 'line-width': 0.5, 'line-opacity': 0.25 },
     });
 
-    showView(mapInstance, area.center, area.zoom);
+    showView(mapInstance, area.bounds);
 
     applyWeightsRef.current();
   }, [area, criteria, removeManagedLayers, showView]);
@@ -758,7 +732,7 @@ export default function MapPage() {
     <div className="absolute inset-0">
       <div ref={mapContainer} className="w-full h-full" />
 
-      <AreaPicker area={area} onChange={setArea} />
+      <AreaPicker areas={areas ?? []} area={area} onChange={setArea} />
 
       <DemoBanner />
 

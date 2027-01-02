@@ -48,8 +48,12 @@ interface MapContextType {
   /** The commune whose profile is open on /map, mirrored in the address. */
   selectedCommune: GeoFeatureProperties | null;
   setSelectedCommune: (commune: GeoFeatureProperties | null) => void;
-  /** The area whose communes are drawn. */
-  area: MapArea;
+  /** The areas on offer, or null until the server has said. */
+  areas: MapArea[] | null;
+  /** The area whose communes are drawn. Null while unknown, or when there is none. */
+  area: MapArea | null;
+  /** Why the areas are missing, when they could not be read. */
+  areasError: string | null;
   setArea: (area: MapArea) => void;
   /** Whether someone chose the area, here or in the link, rather than getting the default. */
   isAreaChosen: boolean;
@@ -137,13 +141,34 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     return code ? { code, nom: '', level: 'commune' } : null;
   });
 
-  // Read once: the address follows the choice from then on.
-  const [area, setAreaState] = useState<MapArea>(() => initialArea(searchParams.get('zone'), selectedCommune?.code));
-  const [isAreaChosen, setIsAreaChosen] = useState(() => searchParams.get('zone') === area.id);
+  // The address is read once; it follows the choice from then on.
+  const [areas, setAreas] = useState<MapArea[] | null>(null);
+  const [areasError, setAreasError] = useState<string | null>(null);
+  const [area, setAreaState] = useState<MapArea | null>(null);
+  const [isAreaChosen, setIsAreaChosen] = useState(false);
   const setArea = useCallback((next: MapArea) => {
     setAreaState(next);
     setIsAreaChosen(true);
   }, []);
+  const [opened] = useState(() => ({ zone: searchParams.get('zone'), commune: selectedCommune?.code }));
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/areas${opened.commune ? `?commune=${opened.commune}` : ''}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((offered: MapArea[]) => {
+        if (cancelled) return;
+        const first = initialArea(offered, opened.zone);
+        setAreas(offered);
+        setAreaState(first ?? null);
+        setIsAreaChosen(first !== undefined && first.id === opened.zone);
+      })
+      .catch((e) => {
+        if (!cancelled) setAreasError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [opened]);
 
   // Mirror mode, weights, area and commune back into the URL. replaceState rather than push: a
   // slider drag would otherwise bury the back button under dozens of entries.
@@ -159,9 +184,12 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     if (serialized) params.set('w', serialized);
     else params.delete('w');
 
-    const zone = zoneInAddress(area, isAreaChosen, selectedCommune?.code);
-    if (zone) params.set('zone', zone);
-    else params.delete('zone');
+    // Until the areas are known, the zone in the address stays as it came.
+    if (areas && area) {
+      const zone = zoneInAddress(areas, area, isAreaChosen);
+      if (zone) params.set('zone', zone);
+      else params.delete('zone');
+    }
 
     const current = window.location.pathname;
     const path = selectedCommune
@@ -170,7 +198,7 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
 
     const query = params.toString();
     window.history.replaceState(null, '', query ? `${path}?${query}` : path);
-  }, [mode, weights, selectedCommune, area, isAreaChosen]);
+  }, [mode, weights, selectedCommune, areas, area, isAreaChosen]);
 
   const setWeight = useCallback((criterionId: string, weight: number) => {
     setWeights((prev) => {
@@ -216,7 +244,9 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     resetWeights,
     selectedCommune,
     setSelectedCommune,
+    areas,
     area,
+    areasError,
     setArea,
     isAreaChosen,
   };

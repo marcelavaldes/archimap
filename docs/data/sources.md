@@ -99,6 +99,17 @@ irrigate under « crise ».
 
 ---
 
+## Employment zones
+
+`db/load-zones.ts` reads INSEE's [zones d'emploi 2020](https://www.insee.fr/fr/information/4652957), in
+their composition on 1 January 2026: 306 zones, each an area where most of the people who live there also
+work. They are the building blocks of the map's areas and score nothing. Two zones count as neighbours when
+their communes share a border point in Etalab's 2026 contours. The 139 entries of those contours that INSEE puts
+in no zone, such as the arrondissements of Paris, Lyon and Marseille, can only be added to an area one by one
+or with their département.
+
+---
+
 ## Railway stations
 
 `stationDistance` reads
@@ -111,8 +122,9 @@ places that were a station or will be one, with no field to tell them apart, so 
 no train today. Checked on 2027-01-02 against the
 [SNCF timetable](https://www.data.gouv.fr/api/1/datasets/r/9ae758ec-cd7a-40cd-a890-bb3963224942) for
 January to June 2027: outside Île-de-France, 28 of the listed stations have no train in it, some of
-them because Transilien, published apart, serves them. None is in an area of the map. Between Limoges
-and Poitiers (Bellac, Le Dorat, Nantiat), trains only appear from 26 June.
+them because Transilien, published apart, serves them. None was in an area the map had
+then; areas can be edited since. Between Limoges and Poitiers (Bellac, Le Dorat, Nantiat), trains only
+appear from 26 June.
 
 Distance to any stop was considered and dropped. In the national
 [list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are

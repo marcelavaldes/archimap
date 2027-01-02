@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { isFixtureMode, loadFixture, type FixtureScores } from '@/lib/fixture';
+import { DEMO_REGION, isFixtureMode, loadFixture, type FixtureScores } from '@/lib/fixture';
 
 export const runtime = 'nodejs';
 
@@ -35,7 +35,9 @@ export async function GET(
   }
 
   const searchParams = request.nextUrl.searchParams;
-  const parentCode = searchParams.get('parent');
+  const areaId = searchParams.get('area'); // an id of map_areas, communes only
+  // The offline sample data is one area: one département.
+  const parentCode = searchParams.get('parent') ?? (isFixtureMode() && areaId ? DEMO_REGION.departements[0] : null);
   const criterionId = searchParams.get('criterion');
   const bbox = searchParams.get('bbox'); // "minLng,minLat,maxLng,maxLat"
 
@@ -103,18 +105,20 @@ export async function GET(
       };
     }
     // For communes without bbox, require parent code to prevent timeout
-    else if (level === 'communes' && !parentCode) {
+    else if (level === 'communes' && !parentCode && !areaId) {
       return NextResponse.json(
-        { error: 'Communes level requires either "parent" (departement code) or "bbox" parameter to prevent timeout' },
+        { error: 'Communes level requires "area", "parent" (departement code) or "bbox" to prevent timeout' },
         { status: 400 }
       );
     }
-    // Standard path: use get_geojson_by_level function
+    // Standard path: one area, or everything under a parent
     else {
-      const { data: rpcData, error } = await supabase.rpc('get_geojson_by_level', {
-        p_level: level.replace(/s$/, ''), // regions -> region
-        p_parent_code: parentCode,
-      });
+      const { data: rpcData, error } = level === 'communes' && areaId
+        ? await supabase.rpc('get_area_geojson', { p_area: areaId })
+        : await supabase.rpc('get_geojson_by_level', {
+            p_level: level.replace(/s$/, ''), // regions -> region
+            p_parent_code: parentCode,
+          });
 
       if (error) {
         console.error('Database error:', error);
@@ -124,6 +128,9 @@ export async function GET(
         );
       }
 
+      if (areaId && !rpcData) {
+        return NextResponse.json({ error: 'Unknown area' }, { status: 404 });
+      }
       data = rpcData;
 
       // If criterion is specified, enrich with criterion values
@@ -142,7 +149,9 @@ export async function GET(
             .eq('criterion_id', criterionId)
             .in('commune_code', chunk);
 
-          if (!criterionError && criterionData) {
+          // A half-scored map would pass for missing data.
+          if (criterionError) throw new Error(criterionError.message);
+          if (criterionData) {
             criterionData.forEach((c) => criterionMap.set(c.commune_code, c));
           }
         }
