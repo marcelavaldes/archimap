@@ -70,8 +70,8 @@ export interface MapArea {
 }
 
 /**
- * The places Gui and Marcela are considering (2026-12-28 and 2027-01-02). The
- * first is the default, and the only one the offline sample data holds.
+ * The areas on offer. The first is the default, and the only one the offline
+ * sample data holds.
  */
 export const MAP_AREAS: MapArea[] = [
   {

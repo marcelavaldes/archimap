@@ -298,7 +298,7 @@ const STORIES = [
   },
   {
     id: 'beyond-the-loire',
-    title: 'They look at the other places they have in mind, and share one of them',
+    title: 'They switch to another area, and share it',
     async play(page, context) {
       await openMap(page, weightedUrl(), 'composite-fill');
       const drawn = (on) => on.evaluate(

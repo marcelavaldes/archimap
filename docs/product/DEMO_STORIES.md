@@ -29,7 +29,7 @@ them try the same stories by hand, and does not replace it.
 | **edge-link** · A weighted link to the edge of the Loire is opened on a laptop | The commune is on screen, not beyond the edge of the map |
 | **broken-profile** · A link is opened while the profile cannot be fetched | The panel says `Profil indisponible`, not that the commune does not exist |
 | **climate** · Marcela looks for sunshine and little rain | She finds climate criteria and the map is coloured by them. A database must have its climate data loaded first; the offline sample data already has it |
-| **beyond-the-loire** · They look at the other places they have in mind, and share one of them | The buttons at the top left draw Mazamet, Limoges or the Pyrénées instead of the Loire, with the same weights; the link opens on the same area. Needs the database: the offline sample data holds only the Loire, and hides the buttons |
+| **beyond-the-loire** · They switch to another area, and share it | The buttons at the top left draw Mazamet, Limoges or the Pyrénées instead of the Loire, with the same weights; the link opens on the same area. Needs the database: the offline sample data holds only the Loire, and hides the buttons |
 | **admin-look** · Gui signs in to the admin page and checks the data | He sees the coverage of each criterion and changes nothing |
 
 ## Known gaps, in the order they should be closed
