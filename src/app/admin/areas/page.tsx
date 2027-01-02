@@ -131,6 +131,7 @@ export default function AreasPage() {
   const select = (update: (s: AreaSelection) => AreaSelection) => change({ selection: update(selection) });
 
   const pick = (picked: PickLevel, code: string) => {
+    if (isBusy) return; // the answer to a save replaces the draft
     if (picked === 'zones') select((s) => toggleZone(s, code));
     else if (picked === 'departements') select((s) => toggleDepartement(s, code));
     // While counting, what the area holds is not known yet: a click could do the opposite.
@@ -210,7 +211,7 @@ export default function AreasPage() {
             <ul className="divide-y divide-gray-200">
               {areas.map((a, i) => (
                 <li key={a.id} className={`flex items-center gap-2 px-3 py-2 ${a.id === draft.id ? 'bg-blue-50' : ''}`}>
-                  <button type="button" onClick={() => leave(draftOf(a))} className="min-w-0 flex-1 text-left" aria-current={a.id === draft.id}>
+                  <button type="button" disabled={isBusy} onClick={() => leave(draftOf(a))} className="min-w-0 flex-1 text-left" aria-current={a.id === draft.id}>
                     <span className="block truncate text-sm font-medium text-gray-900">{a.label}</span>
                     <span className="block text-xs text-gray-500">
                       {number(a.communes)} communes
@@ -222,19 +223,21 @@ export default function AreasPage() {
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={() => leave(NEW)} className="w-full border-t border-gray-200 px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50">
+            <button type="button" disabled={isBusy} onClick={() => leave(NEW)} className="w-full border-t border-gray-200 px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50">
               + Nouvelle zone
             </button>
           </section>
 
           <form
             aria-label="Zone en cours"
-            className="space-y-4 rounded-lg border border-gray-200 bg-white p-4"
+            className="rounded-lg border border-gray-200 bg-white p-4"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
             }}
           >
+            {/* Locked while a change is sent: the answer replaces what is in the form. */}
+            <fieldset disabled={isBusy} className="space-y-4">
             <label className="block text-sm font-medium text-gray-700">
               Nom sur le bouton
               <input
@@ -304,6 +307,7 @@ export default function AreasPage() {
                 <button type="button" disabled={isBusy} onClick={remove} className="text-sm text-red-600 hover:underline disabled:opacity-40">Supprimer</button>
               )}
             </div>
+            </fieldset>
           </form>
         </div>
 

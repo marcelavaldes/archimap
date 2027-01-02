@@ -409,6 +409,31 @@ const STORIES = [
     },
   },
   {
+    id: 'admin-areas-save',
+    title: 'Gui keeps typing while an area is being saved, and keeps what was typed',
+    needs: 'ADMIN_PASSWORD',
+    async play(page) {
+      await openAreaEditor(page);
+      // The save is answered here, late, so that nothing is written.
+      await page.route('**/api/admin/areas/loire', async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        const areas = await (await page.request.get(`${BASE}/api/admin/areas`)).json();
+        await route.fulfill({ json: { ...areas.find((a) => a.id === 'loire'), ...route.request().postDataJSON() } });
+      });
+      const name = page.getByLabel('Nom sur le bouton');
+      await name.fill('Loire 1');
+      await page.getByRole('button', { name: 'Enregistrer' }).click();
+      const isListed = page.waitForResponse((r) => r.url().endsWith('/api/admin/areas'), { timeout: STORY_TIMEOUT });
+      await name.fill('Loire 2');
+      await isListed;
+      await page.waitForTimeout(1000); // the page reads the list, then shows it
+      check((await name.inputValue()) === 'Loire 2', `the name went back to "${await name.inputValue()}"`);
+      await page.locator('button:enabled', { hasText: 'Enregistrer' }).waitFor().catch(() => {
+        throw new Unmet('what was typed cannot be saved');
+      });
+    },
+  },
+  {
     id: 'admin-areas-click',
     title: 'Gui clicks a commune before the area is counted again, and it is not taken the wrong way',
     needs: 'ADMIN_PASSWORD',
