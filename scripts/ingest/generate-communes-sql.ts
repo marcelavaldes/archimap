@@ -97,10 +97,7 @@ async function main(): Promise<void> {
   console.log('ArchiMap Communes SQL Generator');
   console.log('================================\n');
 
-  console.log('Step 1: Fetching departement -> region mapping from database...');
-
-  // Fetch departement -> region mapping
-  const DB_URL = 'postgresql://postgres:M1cK6C9f7dLjkxBi@db.jquglrlwicryiajgfbel.supabase.co:5432/postgres';
+  console.log('Step 1: Fetching departement -> region mapping from geo.api.gouv.fr...');
 
   const deptResponse = await fetch('https://geo.api.gouv.fr/departements?fields=code,codeRegion');
   const departements: Array<{ code: string; codeRegion: string }> = await deptResponse.json();
@@ -147,7 +144,7 @@ async function main(): Promise<void> {
   console.log('\nStep 6: SQL files ready for execution');
   console.log(`Output directory: ${OUTPUT_DIR}`);
   console.log('\nNext steps:');
-  console.log('Execute batch files with: bash scripts/ingest/execute-communes-sql.sh');
+  console.log('Execute batch files with: DATABASE_URL=postgres://… bash scripts/ingest/execute-communes-sql.sh');
 }
 
 main().catch((error) => {
