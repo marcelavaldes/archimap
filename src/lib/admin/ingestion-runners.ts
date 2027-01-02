@@ -992,6 +992,34 @@ async function* streamSingleFileZip(url: string): AsyncGenerator<Buffer> {
 }
 
 /**
+ * Cut the history into its communes, one {"commune":…} text at a time.
+ *
+ * Chunks can have any size, down to one byte: the inflater emits what it has.
+ * So the last bytes, where the next record may have begun, are carried over
+ * whatever number of chunks they came from.
+ */
+export async function* splitCommuneRecords(chunks: AsyncIterable<Buffer>): AsyncGenerator<string> {
+  const START = Buffer.from('{"commune":');
+  let parts: Buffer[] = [];
+  let tail: Buffer = Buffer.alloc(0);
+  for await (const chunk of chunks) {
+    const window = Buffer.concat([tail, chunk]);
+    let from = 0;
+    for (let at = window.indexOf(START); at >= 0; at = window.indexOf(START, from + 1)) {
+      parts.push(window.subarray(from, at));
+      yield Buffer.concat(parts).toString('latin1');
+      parts = [];
+      from = at;
+    }
+    // Keep back only what could still be the beginning of a START.
+    const keep = Math.max(from, window.length - (START.length - 1));
+    parts.push(window.subarray(from, keep));
+    tail = window.subarray(keep);
+  }
+  yield Buffer.concat([...parts, tail]).toString('latin1');
+}
+
+/**
  * Days per year when watering is severely restricted: a proxy for how far a
  * garden or a field can count on water.
  *
@@ -1028,29 +1056,7 @@ async function ingestWaterRestrictions(log: LogFn): Promise<IngestionResult> {
     else values.set(code, days);
   };
 
-  const START = Buffer.from('{"commune":');
-  let parts: Buffer[] = [];
-  for await (const chunk of streamSingleFileZip(archive.url)) {
-    // A record can span chunks. Look for the next one in the new chunk only,
-    // plus the few bytes where its start could straddle two chunks.
-    const tail = parts.length ? parts[parts.length - 1].subarray(-(START.length - 1)) : Buffer.alloc(0);
-    const window = Buffer.concat([tail, chunk]);
-    let from = 0;
-    let at = window.indexOf(START);
-    if (at < 0) {
-      parts.push(chunk);
-      continue;
-    }
-    if (tail.length) parts[parts.length - 1] = parts[parts.length - 1].subarray(0, -tail.length);
-    for (; at >= 0; at = window.indexOf(START, from + 1)) {
-      parts.push(window.subarray(from, at));
-      readRecord(Buffer.concat(parts).toString('latin1'));
-      parts = [];
-      from = at;
-    }
-    parts.push(window.subarray(from));
-  }
-  readRecord(Buffer.concat(parts).toString('latin1'));
+  for await (const record of splitCommuneRecords(streamSingleFileZip(archive.url))) readRecord(record);
   log(`  ${values.size} communes over ${firstYear}-${lastYear}, ${incomplete} with missing days and no value`);
 
   log('Step 3: Calculating scores and ranks...');

@@ -1,6 +1,6 @@
 /** How one commune's VigiEau history becomes a number of severe days per year. */
 import { describe, expect, test } from 'bun:test';
-import { severeRestrictionDays } from '@/lib/admin/ingestion-runners';
+import { severeRestrictionDays, splitCommuneRecords } from '@/lib/admin/ingestion-runners';
 
 type Day = { SUP?: string; SOU?: string; AEP?: string };
 
@@ -57,5 +57,19 @@ describe('severeRestrictionDays', () => {
 
   test('an unknown level stops the run instead of passing for no restriction', () => {
     expect(() => days({ '2024-07-01': { SUP: 'rouge' } })).toThrow(/Unknown VigiEau level/);
+  });
+});
+
+describe('splitCommuneRecords', () => {
+  const communes = ['01001', '42218', '81163'].map((code) => JSON.stringify({ commune: { code }, restrictions: [] }));
+  const history = Buffer.from(`[${communes.join(',')}]`);
+
+  test.each([1, 3, 7, 10, 11, 64, 10_000])('finds every commune in chunks of %d bytes', async (size) => {
+    async function* chunks() {
+      for (let i = 0; i < history.length; i += size) yield history.subarray(i, i + size);
+    }
+    const records: string[] = [];
+    for await (const record of splitCommuneRecords(chunks())) records.push(record);
+    expect(records).toEqual(['[', `${communes[0]},`, `${communes[1]},`, `${communes[2]}]`]);
   });
 });
