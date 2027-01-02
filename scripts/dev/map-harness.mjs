@@ -29,7 +29,7 @@ export async function loadChromium() {
 
 /**
  * Reach the page's MapLibre instance through the React fiber tree. The map
- * lives in a useRef and is deliberately not exposed on window; walking the
+ * lives in a useRef or a useState and is deliberately not exposed on window; walking the
  * fiber keeps this harness read-only rather than requiring a debug global in
  * shipped code.
  */
@@ -43,6 +43,7 @@ export const FIND_MAP = `(() => {
     let hook = fiber.memoizedState;
     for (let j = 0; j < 40 && hook; j++) {
       const s = hook.memoizedState;
+      if (typeof s?.getLayer === 'function') return s; // kept in a state, as the admin page does
       if (s && typeof s === 'object' && 'current' in s && s.current && typeof s.current.getLayer === 'function') return s.current;
       hook = hook.next;
     }

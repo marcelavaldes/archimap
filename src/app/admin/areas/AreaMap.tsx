@@ -108,28 +108,32 @@ export function AreaMap({ level, zones, held, chosen, bounds, onPick }: AreaMapP
       return;
     }
 
-    let cancelled = false;
-    const load = (url: string) =>
+    // Only the last thing asked for may be drawn: an earlier view can be answered later.
+    let latestLoad = 0;
+    const load = (url: string) => {
+      const thisLoad = ++latestLoad;
       fetch(url)
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((data) => {
-          if (cancelled) return;
+          if (thisLoad !== latestLoad) return;
           fill(map, level, data);
           setNotice(null);
         })
         .catch((e) => {
-          if (!cancelled) setNotice(`Contours indisponibles (${e.message})`);
+          if (thisLoad === latestLoad) setNotice(`Contours indisponibles (${e.message})`);
         });
+    };
     if (level === 'departements') {
       load('/api/geo/departements');
       return () => {
-        cancelled = true;
+        latestLoad++;
         setNotice(null);
       };
     }
 
     const loadView = () => {
       if (map.getZoom() < COMMUNE_ZOOM) {
+        latestLoad++;
         fill(map, 'communes', EMPTY);
         setNotice('Zoomez pour choisir des communes');
         return;
@@ -139,7 +143,7 @@ export function AreaMap({ level, zones, held, chosen, bounds, onPick }: AreaMapP
     queueMicrotask(loadView);
     map.on('moveend', loadView);
     return () => {
-      cancelled = true;
+      latestLoad++;
       map.off('moveend', loadView);
       setNotice(null);
     };
