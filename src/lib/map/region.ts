@@ -120,3 +120,12 @@ export function initialArea(zone: string | null, commune?: string): MapArea {
     MAP_AREAS[0]
   );
 }
+
+/**
+ * The area to write in the address, or null when the address says it already.
+ * An area that only came from a commune's link must be written once that commune
+ * is closed, or another is open: the address would otherwise open elsewhere.
+ */
+export function zoneInAddress(area: MapArea, isChosen: boolean, commune?: string): string | null {
+  return isChosen || initialArea(null, commune).id !== area.id ? area.id : null;
+}

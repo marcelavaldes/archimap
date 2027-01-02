@@ -9,7 +9,7 @@ import { useCriteria } from '@/lib/criteria';
 import { Header, Sidebar } from '@/components/Layout';
 import { DebugProvider } from '@/lib/debug/DebugContext';
 import { DebugPanel } from '@/components/Debug/DebugPanel';
-import { initialArea, type MapArea } from '@/lib/map/region';
+import { initialArea, zoneInAddress, type MapArea } from '@/lib/map/region';
 
 /**
  * 'single'    — one criterion at a time, the original view. Its colouring goes
@@ -159,7 +159,8 @@ function MapLayoutInner({ children }: { children: ReactNode }) {
     if (serialized) params.set('w', serialized);
     else params.delete('w');
 
-    if (isAreaChosen) params.set('zone', area.id);
+    const zone = zoneInAddress(area, isAreaChosen, selectedCommune?.code);
+    if (zone) params.set('zone', zone);
     else params.delete('zone');
 
     const current = window.location.pathname;
