@@ -128,7 +128,8 @@ tracked in the `foundations-architecture` tasket group.
 
 ### Row Level Security (RLS)
 - All Supabase tables have RLS enabled
-- Every table is public reference data: anyone may `SELECT`, nobody may write through PostgREST
+- Every table is public reference data: anyone may `SELECT`, nobody may write through PostgREST.
+  One exception: the public reads only the enabled rows of `map_areas`
 - Writes happen only through the service-role key (`BYPASSRLS`), used exclusively by
   authenticated admin API routes
 - See `docs/database/schema.md` and `supabase/migrations/20260826120000_enable_rls.sql`

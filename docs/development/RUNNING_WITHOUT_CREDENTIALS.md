@@ -83,9 +83,9 @@ capture time; the fixture that ships is small.
 ## How routes use it
 
 `src/lib/fixture/index.ts` exports `isFixtureMode()` (`process.env.ARCHIMAP_FIXTURE === '1'`). Every
-read route short-circuits on it before touching the database — `/api/criteria`, `/api/geo/[level]`,
-`/api/scores`, `/api/commune/[code]`, and everything under `/api/admin/` — and the fixture is read
-over HTTP from the app's own origin rather than the filesystem, so it works under either runtime
+read route short-circuits on it before touching the database — `/api/criteria`, `/api/areas`,
+`/api/geo/[level]`, `/api/scores`, `/api/commune/[code]`, and everything under `/api/admin/` — and the
+fixture is read over HTTP from the app's own origin rather than the filesystem, so it works under either runtime
 (every API route now runs on Node; `/api/geo/[level]`, `/api/commune/[code]` and `/api/search`
 ran on Edge before the self-hosting change). `/api/search` has no
 fixture path and answers 500 in fixture mode.

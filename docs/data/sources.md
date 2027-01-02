@@ -122,8 +122,9 @@ places that were a station or will be one, with no field to tell them apart, so 
 no train today. Checked on 2027-01-02 against the
 [SNCF timetable](https://www.data.gouv.fr/api/1/datasets/r/9ae758ec-cd7a-40cd-a890-bb3963224942) for
 January to June 2027: outside Île-de-France, 28 of the listed stations have no train in it, some of
-them because Transilien, published apart, serves them. None is in an area of the map. Between Limoges
-and Poitiers (Bellac, Le Dorat, Nantiat), trains only appear from 26 June.
+them because Transilien, published apart, serves them. None was in an area the map had
+then; areas can be edited since. Between Limoges and Poitiers (Bellac, Le Dorat, Nantiat), trains only
+appear from 26 June.
 
 Distance to any stop was considered and dropped. In the national
 [list of stops](https://www.data.gouv.fr/datasets/651d2ece3af956b8dd0d7648), 99 % of communes are

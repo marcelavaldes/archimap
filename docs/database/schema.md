@@ -130,6 +130,15 @@ CREATE INDEX idx_criteria_enabled ON criteria(enabled);
 A `criterion_coverage` view over `criteria` and `criterion_values` reports how many communes have
 data per criterion — see `supabase/migrations/20260226000000_create_criteria_table.sql`.
 
+### Areas of the map
+
+Defined in `supabase/migrations/20270102190000_map_areas.sql`, with the functions that read them:
+
+- `map_areas`: one row per area, edited in `/admin/areas`. It holds a selection (employment zones,
+  départements, communes added or left out), not a list of communes.
+- `employment_zones` and `commune_employment_zones`: INSEE's zones, their neighbours, and the zone of
+  each commune, loaded by `db/load-zones.ts`.
+
 > A consultant SaaS tier (`organizations`, `users`, `client_profiles`, `saved_comparisons`,
 > `reports`, `custom_criteria`, `custom_criterion_values`) was documented here in an earlier draft.
 > None of those tables were ever created — cut on 2026-08-26, see
@@ -138,8 +147,8 @@ data per criterion — see `supabase/migrations/20260226000000_create_criteria_t
 ## Row Level Security Policies
 
 Every table above is public reference data: anyone may `SELECT`, nobody may write through
-PostgREST. Writes happen only through the service-role key (which carries `BYPASSRLS`) from
-authenticated admin routes — there is deliberately no `INSERT`/`UPDATE`/`DELETE` policy, and with
+PostgREST. In `map_areas` the public reads only the enabled rows: a hidden area is a draft. Writes
+happen only through the service-role key (which carries `BYPASSRLS`) from authenticated admin routes — there is deliberately no `INSERT`/`UPDATE`/`DELETE` policy, and with
 RLS enabled and no permissive policy for a command, that command is denied.
 
 ```sql
