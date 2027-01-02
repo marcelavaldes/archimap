@@ -1,13 +1,13 @@
 #!/bin/bash
 #
-# Execute all communes batch SQL files against Supabase
+# Execute all communes batch SQL files against the database in DATABASE_URL
 #
-# Usage: bash scripts/ingest/execute-communes-sql.sh
+# Usage: DATABASE_URL=postgres://… bash scripts/ingest/execute-communes-sql.sh
 #
 
 set -e  # Exit on error
 
-DB_URL="postgresql://postgres:M1cK6C9f7dLjkxBi@db.jquglrlwicryiajgfbel.supabase.co:5432/postgres"
+: "${DATABASE_URL:?set DATABASE_URL to the PostgreSQL connection string}"
 SQL_DIR="scripts/ingest/sql"
 
 echo "ArchiMap Communes SQL Execution"
@@ -41,7 +41,7 @@ for sql_file in "$SQL_DIR"/communes-batch-*.sql; do
 
   echo "[$COUNTER/$BATCH_COUNT] Executing $filename..."
 
-  psql "$DB_URL" -f "$sql_file" -q
+  psql "$DATABASE_URL" -f "$sql_file" -q
 
   if [ $? -eq 0 ]; then
     echo "  ✓ Success"
@@ -57,10 +57,10 @@ echo ""
 
 # Show final count
 echo "Verifying final count..."
-psql "$DB_URL" -c "SELECT COUNT(*) as total_communes FROM communes;"
+psql "$DATABASE_URL" -c "SELECT COUNT(*) as total_communes FROM communes;"
 echo ""
 echo "Sample communes with all fields populated:"
-psql "$DB_URL" -c "SELECT code, nom, code_departement, code_region FROM communes WHERE code_region IS NOT NULL LIMIT 5;"
+psql "$DATABASE_URL" -c "SELECT code, nom, code_departement, code_region FROM communes WHERE code_region IS NOT NULL LIMIT 5;"
 echo ""
 echo "Departement distribution:"
-psql "$DB_URL" -c "SELECT code_departement, COUNT(*) as count FROM communes GROUP BY code_departement ORDER BY code_departement LIMIT 10;"
+psql "$DATABASE_URL" -c "SELECT code_departement, COUNT(*) as count FROM communes GROUP BY code_departement ORDER BY code_departement LIMIT 10;"

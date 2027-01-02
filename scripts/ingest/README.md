@@ -26,11 +26,11 @@ bun run scripts/ingest/generate-communes-sql.ts
 ```
 
 ### `execute-communes-sql.sh`
-Bash script that executes all generated SQL batch files sequentially via psql.
+Bash script that executes all generated SQL batch files sequentially via psql, against the database in `DATABASE_URL`. It stops if that variable is not set.
 
 **Usage:**
 ```bash
-bash scripts/ingest/execute-communes-sql.sh
+DATABASE_URL=postgres://… bash scripts/ingest/execute-communes-sql.sh
 ```
 
 ## Database Coverage
