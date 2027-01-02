@@ -23,6 +23,7 @@ export const CRITERION_DIRECTIONS = {
   sunshine: true,
   rainfall: false, // less rain is "better" for livability
   hotDays: false, // fewer days at 30 °C is better
+  waterRestrictions: false, // fewer days without water to irrigate is better
   propertyPrice: false,
   localTax: false,
   medianIncome: true,

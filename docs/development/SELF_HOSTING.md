@@ -115,7 +115,7 @@ The runners read the new address since 2026-12-28. The counts above come from
 `scripts/fixture/capture-real.ts`, which runs the same runners without a database; for
 the Loire, all three gave exactly the values captured in September.
 
-`hotDays` and `stationDistance` are created disabled. Ingest them, then enable them.
+`hotDays`, `stationDistance` and `waterRestrictions` are created disabled. Ingest them, then enable them.
 
 A criterion without data still appears in the sidebar and renders no colour. Hide it until
 its runner works:
